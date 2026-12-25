@@ -1,0 +1,207 @@
+<!DOCTYPE html><html lang="zh-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MindBridge 核心缺口補充 Wireframe</title>
+<style>
+*{box-sizing:border-box}body{font-family:-apple-system,"PingFang TC",sans-serif;margin:0;background:#f2f2f4;color:#1c1c1e}
+header{padding:18px 24px 6px}h1{font-size:20px;margin:0 0 4px}p.sub{color:#6e6e73;margin:0;font-size:13px;line-height:1.6}
+.layout{display:flex;gap:18px;padding:14px 24px 32px;align-items:flex-start}
+nav{width:228px;flex:none;background:#fff;border-radius:14px;padding:12px;position:sticky;top:14px;box-shadow:0 2px 12px rgba(0,0,0,.06)}
+nav h4{margin:12px 8px 6px;font-size:11px;color:#8e8e93;letter-spacing:.06em}nav h4:first-child{margin-top:2px}
+nav button{display:block;width:100%;text-align:left;border:0;background:none;padding:7px 10px;border-radius:8px;font-size:13.5px;cursor:pointer;color:#1c1c1e}
+nav button:hover{background:#f2f2f7}nav button.on{background:#0a84ff;color:#fff;font-weight:600}
+main{flex:1;min-width:0}.screen{display:none}.screen.on{display:block}
+.screen h2{font-size:17px;margin:2px 0 8px}
+.note{background:#fff;border-radius:12px;padding:12px 16px;font-size:13.5px;line-height:1.8;margin-bottom:14px}
+.note b{color:#0a84ff}.kbd{background:#ececf0;border-radius:5px;padding:1px 6px;font-size:12px;font-family:ui-monospace,monospace}
+.win{background:#fff;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.14);overflow:hidden;border:1px solid #dcdce0}
+.titlebar{display:flex;align-items:center;gap:8px;background:#ececf0;padding:10px 14px;font-size:13px;color:#48484a}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}.r{background:#ff5f57}.y{background:#febc2e}.g{background:#28c840}
+.body{display:flex;min-height:520px}
+.canvas{flex:1;position:relative;background:radial-gradient(circle,#dcdce0 1px,transparent 1px);background-size:22px 22px;background-color:#fdfdfe;overflow:hidden;min-height:520px}
+.pill{position:absolute;top:14px;left:50%;transform:translateX(-50%);background:#fff;border:1px solid #dcdce0;border-radius:999px;padding:7px 16px;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.12);z-index:5;white-space:nowrap}
+.node{position:absolute;border-radius:10px;padding:7px 14px;font-size:13px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.12);white-space:nowrap;z-index:2}
+.node.center{background:#0a84ff;color:#fff;font-size:15px;padding:11px 20px;border-radius:14px}
+.node.sel{outline:3px solid #ffd60a}.node.small{font-size:12px;padding:5px 10px;font-weight:500}
+.node.dim{opacity:.28}.node.float{border:2px dashed #bf5af2;background:#fbf5ff}
+svg.wires{position:absolute;inset:0;width:100%;height:100%;z-index:1}
+.guide{position:absolute;background:#ff375f;z-index:3;opacity:.85}
+.guide.v{width:1.5px;top:0;bottom:0}.guide.h{height:1.5px;left:0;right:0}
+.zoom{position:absolute;right:14px;bottom:14px;background:#fff;border:1px solid #dcdce0;border-radius:10px;padding:6px 10px;font-size:13px;box-shadow:0 2px 10px rgba(0,0,0,.1);z-index:5}
+.insp{width:232px;flex:none;background:#f7f7fa;border-left:1px solid #e3e3e8;padding:14px;font-size:13px}
+.insp h4{margin:14px 0 8px;font-size:12px;color:#8e8e93;letter-spacing:.05em}.insp h4:first-child{margin-top:0}
+.field{background:#fff;border:1px solid #dcdce0;border-radius:8px;padding:7px 10px;display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}
+.seg{display:flex;background:#ececf0;border-radius:9px;padding:3px}.seg span{flex:1;text-align:center;padding:5px 0;border-radius:7px;font-size:12.5px}.seg span.on{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.15);font-weight:600}
+.sheetbar{display:flex;gap:4px;background:#ececf0;padding:7px 14px;font-size:13px;align-items:center}
+.sheet{background:#fff;border-radius:7px 7px 0 0;padding:5px 14px}.sheet.off{background:#dcdce0;color:#636366}
+.menu{position:absolute;background:rgba(255,255,255,.97);border:1px solid #dcdce0;border-radius:11px;box-shadow:0 10px 32px rgba(0,0,0,.2);padding:5px;font-size:13px;z-index:9;min-width:240px}
+.menu .mi{display:flex;justify-content:space-between;gap:24px;padding:6px 10px;border-radius:7px;white-space:nowrap}
+.menu .mi:hover,.menu .mi.hl{background:#0a84ff;color:#fff}.menu .mi .sc{color:#8e8e93}.menu hr{border:0;border-top:1px solid #e3e3e8;margin:5px 8px}
+.tag{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;background:#e8f3ff;color:#0a84ff;margin:0 4px 6px 0;cursor:pointer}
+.tag.on{background:#0a84ff;color:#fff}.tag.pink{background:#ffe8f1;color:#d6336c}.tag.pink.on{background:#d6336c;color:#fff}
+.tag.green{background:#e6f7ec;color:#1a7f37}.tag.green.on{background:#1a7f37;color:#fff}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.card{background:#fff;border:1px solid #e3e3e8;border-radius:12px;padding:14px}
+.card.on{outline:3px solid #0a84ff}
+.card h3{margin:0 0 8px;font-size:14px}.card p{margin:8px 0 0;font-size:12.5px;color:#6e6e73;line-height:1.6}
+.mini{height:132px;position:relative;background:radial-gradient(circle,#e3e3e8 1px,transparent 1px);background-size:16px 16px;background-color:#fdfdfe;border-radius:9px;overflow:hidden}
+.mnode{position:absolute;border-radius:6px;padding:3px 8px;font-size:11px;font-weight:600;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.12)}
+.chipbar{position:absolute;top:56px;left:50%;transform:translateX(-50%);background:#fff;border:1px solid #dcdce0;border-radius:12px;padding:9px 12px;box-shadow:0 6px 20px rgba(0,0,0,.14);z-index:6;white-space:nowrap;font-size:13px}
+.qe{position:absolute;left:50%;top:64px;transform:translateX(-50%);width:min(480px,88%);background:#fff;border:1px solid #dcdce0;border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.25);z-index:9;overflow:hidden}
+.qe .head{padding:12px 16px;border-bottom:1px solid #eeeef2;font-weight:600;font-size:14px;display:flex;justify-content:space-between}
+.qe .row{padding:8px 16px;font-size:13.5px;display:flex;gap:8px;align-items:center}
+.qe .row.cur{background:#e8f3ff}.qe .row .ind{color:#c7c7cc}
+.qe .foot{padding:10px 16px;border-top:1px solid #eeeef2;color:#6e6e73;font-size:12.5px;line-height:1.7}
+.badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;border-radius:999px;background:#48484a;color:#fff;font-size:11px;padding:0 6px}
+@media(max-width:820px){.layout{flex-direction:column}nav{width:100%;position:static}.grid{grid-template-columns:1fr 1fr}.insp{display:none}}
+</style></head><body>
+<header><h1>MindBridge 核心缺口補充 Wireframe</h1>
+<p class="sub">接續 wireframe-full.html（18 畫面）與 FEATURE-COMPARISON.md：補上比對後的核心缺口 6 個畫面（19–24）。版面沿用已選定的混搭版：B 浮動工具膠囊＋A 右側檢視器＋A 底部 Sheet 列。</p></header>
+<div class="layout">
+<nav>
+<h4>核心缺口補充</h4>
+<button class="on" data-s="s19">19 自由主題＋對齊輔助線</button>
+<button data-s="s20">20 主題連結</button>
+<button data-s="s21">21 九種結構（含混用）</button>
+<button data-s="s22">22 整圖配色主題</button>
+<button data-s="s23">23 標籤／標記篩選</button>
+<button data-s="s24">24 快速輸入 Quick Entry</button>
+</nav>
+<main>
+
+<section class="screen on" id="s19"><h2>19 自由主題＋智能對齊輔助線</h2>
+<div class="note"><b>互動規格</b>：工具膠囊「＋自由主題」或在空白處雙擊（⌥ 雙擊）建立不掛在樹上的自由主題（紫色虛線框區分）；拖曳時與其他節點中心／邊緣對齊，出現紅色輔助線並輕吸附，按住 <span class="kbd">⌘</span> 暫停吸附。把自由主題拖到任一節點上放開＝轉為其子主題；反之拖出樹外放開＝變回自由主題。自由主題可再長出自己的分支，檢視器顯示「自由主題」狀態與「吸附到中心主題」按鈕。</div>
+<div class="win"><div class="titlebar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span> 產品規劃.xmind — MindBridge</div>
+<div class="body"><div class="canvas">
+<div class="pill">＋子主題　＋自由主題　關聯　外框　概要　標籤　匯出 ▾</div>
+<svg class="wires" viewBox="0 0 800 520" preserveAspectRatio="none">
+<path d="M400 260 C 500 260, 520 170, 600 170" stroke="#30b0c7" stroke-width="3" fill="none"/>
+<path d="M400 260 C 500 260, 520 350, 600 350" stroke="#ff9f0a" stroke-width="3" fill="none"/>
+<path d="M400 260 C 300 260, 280 170, 200 170" stroke="#bf5af2" stroke-width="3" fill="none"/>
+<path d="M150 420 C 200 420, 210 460, 260 460" stroke="#bf5af2" stroke-width="2.5" fill="none" stroke-dasharray="5 4"/>
+</svg>
+<div class="guide v" style="left:75%"></div><div class="guide h" style="top:170px"></div>
+<div class="node center" style="left:50%;top:260px;transform:translate(-50%,-50%)">產品規劃</div>
+<div class="node" style="left:75%;top:170px;transform:translate(-50%,-50%);background:#e0f5f9">功能清單</div>
+<div class="node" style="left:75%;top:350px;transform:translate(-50%,-50%);background:#fff1de">時程</div>
+<div class="node" style="left:25%;top:170px;transform:translate(-50%,-50%);background:#f3e8ff">市場分析</div>
+<div class="node float sel" style="left:19%;top:420px;transform:translate(-50%,-50%)">💡 臨時想法（自由主題）</div>
+<div class="node small float" style="left:34%;top:460px;transform:translate(-50%,-50%)">待整理</div>
+<div class="zoom">− 100% ＋　⛶</div>
+</div>
+<aside class="insp"><h4>檢視器</h4>
+<div class="field"><span>類型</span><b>自由主題</b></div>
+<div class="field"><span>吸附到中心主題</span><span>›</span></div>
+<h4>對齊</h4>
+<div class="seg"><span class="on">輔助線開</span><span>關</span></div>
+<div class="field" style="margin-top:8px"><span>吸附距離</span><span>8 px</span></div>
+</aside></div>
+<div class="sheetbar"><span class="sheet">產品規劃</span><span class="sheet off">競品</span><span>＋</span><span style="margin-left:auto;color:#6e6e73">42 個主題 · 已自動儲存</span></div>
+</div></section>
+
+<section class="screen" id="s20"><h2>20 主題連結（跳到另一主題）</h2>
+<div class="note"><b>互動規格</b>：右鍵「加入主題連結…」或 <span class="kbd">⌘⇧L</span> 開啟選擇器，可搜尋本 Sheet／其他 Sheet 的主題；連結以節點右下角 🔗 徽章呈現，點擊徽章平滑捲動並高亮目標，<span class="kbd">⌘[</span> 返回原處。目標被刪除時徽章變灰並提示「目標已不存在」，不自動刪連結。檢視器列出「連到」與「被連自」雙向清單。</div>
+<div class="win"><div class="titlebar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span> 產品規劃.xmind — MindBridge</div>
+<div class="body"><div class="canvas">
+<div class="pill">＋子主題　＋自由主題　關聯　外框　概要　標籤　匯出 ▾</div>
+<svg class="wires" viewBox="0 0 800 520" preserveAspectRatio="none">
+<path d="M400 260 C 500 260, 520 160, 600 160" stroke="#30b0c7" stroke-width="3" fill="none"/>
+<path d="M400 260 C 300 260, 280 360, 200 360" stroke="#ff6482" stroke-width="3" fill="none"/>
+</svg>
+<div class="node center" style="left:50%;top:260px;transform:translate(-50%,-50%)">產品規劃</div>
+<div class="node sel" style="left:75%;top:160px;transform:translate(-50%,-50%);background:#e0f5f9">定價策略 <span class="badge">🔗 1</span></div>
+<div class="node" style="left:25%;top:360px;transform:translate(-50%,-50%);background:#ffe8f1">競品價格表</div>
+<div class="menu" style="left:56%;top:196px">
+<div class="mi"><span>🔍 搜尋主題…</span></div><hr>
+<div class="mi hl"><span>競品價格表</span><span class="sc">本 Sheet</span></div>
+<div class="mi"><span>成本試算</span><span class="sc">財務 Sheet</span></div>
+<div class="mi"><span>用戶訪談結論</span><span class="sc">研究 Sheet</span></div><hr>
+<div class="mi"><span>移除連結</span></div>
+</div>
+<div class="zoom">− 100% ＋　⛶</div>
+</div>
+<aside class="insp"><h4>主題連結</h4>
+<div class="field"><span>🔗 連到</span><b>競品價格表</b></div>
+<div class="field"><span>被連自</span><span>—</span></div>
+<h4>跳轉</h4>
+<div class="field"><span>前往目標</span><span>⌘⏎</span></div>
+<div class="field"><span>返回</span><span>⌘[</span></div>
+</aside></div>
+<div class="sheetbar"><span class="sheet">產品規劃</span><span class="sheet off">競品</span><span>＋</span><span style="margin-left:auto;color:#6e6e73">42 個主題 · 已自動儲存</span></div>
+</div></section>
+
+<section class="screen" id="s21"><h2>21 九種結構（含同一畫布混用）</h2>
+<div class="note"><b>互動規格</b>：補滿 XMind 九種結構（新增括弧圖／樹狀圖／樹格圖／矩陣圖）。結構是「分支屬性」不是整圖屬性：選取任一分支根節點，在檢視器「結構」分頁切換該分支的版面，同一畫布可混用（例如主圖心智圖＋右下分支組織圖）。切換只改 layout，不改樹資料；寫回 .xmind 時對應 structureClass，XMind 開啟保持一致。</div>
+<div class="grid">
+<div class="card on"><h3>心智圖（左右）</h3><div class="mini"><span class="mnode" style="left:50%;top:56px;transform:translateX(-50%);background:#0a84ff;color:#fff">中心</span><span class="mnode" style="left:8px;top:24px;background:#f3e8ff">分支</span><span class="mnode" style="right:8px;top:88px;background:#e0f5f9">分支</span></div><p>已涵蓋（畫面 6）</p></div>
+<div class="card"><h3>邏輯圖（向右）</h3><div class="mini"><span class="mnode" style="left:10px;top:56px;background:#0a84ff;color:#fff">根</span><span class="mnode" style="left:110px;top:24px;background:#e0f5f9">節點</span><span class="mnode" style="left:110px;top:88px;background:#e0f5f9">節點</span></div><p>已涵蓋</p></div>
+<div class="card"><h3>括弧圖 🆕</h3><div class="mini"><span class="mnode" style="left:10px;top:56px;background:#0a84ff;color:#fff">主題</span><span style="position:absolute;left:86px;top:18px;font-size:64px;color:#8e8e93">{</span><span class="mnode" style="left:130px;top:24px;background:#fff1de">項目一</span><span class="mnode" style="left:130px;top:88px;background:#fff1de">項目二</span></div><p>大括弧分組，適合分類列舉</p></div>
+<div class="card"><h3>組織圖（向下）</h3><div class="mini"><span class="mnode" style="left:50%;top:14px;transform:translateX(-50%);background:#0a84ff;color:#fff">主管</span><span class="mnode" style="left:24px;top:88px;background:#e6f7ec">成員</span><span class="mnode" style="right:24px;top:88px;background:#e6f7ec">成員</span></div><p>已涵蓋</p></div>
+<div class="card"><h3>樹狀圖 🆕</h3><div class="mini"><span class="mnode" style="left:50%;top:14px;transform:translateX(-50%);background:#0a84ff;color:#fff">根</span><span class="mnode" style="left:14px;top:64px;background:#ffe8f1">子</span><span class="mnode" style="right:14px;top:64px;background:#ffe8f1">子</span><span class="mnode" style="left:14px;top:102px;background:#fff">孫</span></div><p>直角連線的階層樹</p></div>
+<div class="card"><h3>時間軸</h3><div class="mini"><span style="position:absolute;left:12px;right:12px;top:66px;height:3px;background:#0a84ff;border-radius:2px"></span><span class="mnode" style="left:16px;top:24px;background:#e8f3ff">Q1</span><span class="mnode" style="left:46%;top:88px;background:#e8f3ff">Q2</span><span class="mnode" style="right:16px;top:24px;background:#e8f3ff">Q3</span></div><p>已涵蓋</p></div>
+<div class="card"><h3>魚骨圖</h3><div class="mini"><span style="position:absolute;left:12px;right:70px;top:66px;height:3px;background:#ff9f0a;border-radius:2px"></span><span class="mnode" style="right:8px;top:56px;background:#ff9f0a;color:#fff">問題</span><span class="mnode" style="left:30px;top:18px;background:#fff1de">人</span><span class="mnode" style="left:90px;top:96px;background:#fff1de">機</span></div><p>已涵蓋</p></div>
+<div class="card"><h3>樹格圖 🆕</h3><div class="mini"><span class="mnode" style="left:10px;top:10px;background:#0a84ff;color:#fff">分類</span><span class="mnode" style="left:10px;top:48px;background:#e6f7ec">A</span><span class="mnode" style="left:90px;top:48px;background:#fff">a1</span><span class="mnode" style="left:10px;top:88px;background:#e6f7ec">B</span><span class="mnode" style="left:90px;top:88px;background:#fff">b1</span></div><p>表格化階層，適合對照</p></div>
+<div class="card"><h3>矩陣圖 🆕</h3><div class="mini"><span class="mnode" style="left:50%;top:8px;transform:translateX(-50%);background:#0a84ff;color:#fff">評估</span><span class="mnode" style="left:14px;top:52px;background:#f3e8ff">方案 A</span><span class="mnode" style="right:14px;top:52px;background:#f3e8ff">方案 B</span><span class="mnode" style="left:14px;top:94px;background:#fff">成本</span><span class="mnode" style="right:14px;top:94px;background:#fff">效益</span></div><p>列＝方案、欄＝面向</p></div>
+</div></section>
+
+<section class="screen" id="s22"><h2>22 整圖配色主題（Smart Color Theme）</h2>
+<div class="note"><b>互動規格</b>：檢視器「樣式」分頁上方加「整圖主題」區：點主題即整圖套用（分支自動配色、中心主題、連線、背景），hover 先預覽、點按套用、<span class="kbd">⌘Z</span> 可還原。手動改過顏色的節點預設保留（「覆寫手動樣式」開關可改）。主題存進檔案，寫回 .xmind 對應 theme 欄位；也可把目前配色存成自訂主題。</div>
+<div class="grid">
+<div class="card on"><h3>彩虹分支（目前）</h3><div class="mini"><span class="mnode" style="left:50%;top:56px;transform:translateX(-50%);background:#0a84ff;color:#fff">中心</span><span class="mnode" style="left:10px;top:20px;background:#f3e8ff">紫</span><span class="mnode" style="right:10px;top:20px;background:#e0f5f9">青</span><span class="mnode" style="left:10px;bottom:14px;background:#ffe8f1">粉</span><span class="mnode" style="right:10px;bottom:14px;background:#fff1de">橘</span></div><p>每條主分支一種顏色</p></div>
+<div class="card"><h3>深海</h3><div class="mini" style="background-color:#0b2239"><span class="mnode" style="left:50%;top:56px;transform:translateX(-50%);background:#64d2ff;color:#06283d">中心</span><span class="mnode" style="left:10px;top:20px;background:#123c5e;color:#d6ebff">分支</span><span class="mnode" style="right:10px;bottom:14px;background:#123c5e;color:#d6ebff">分支</span></div><p>深色背景，適合投影</p></div>
+<div class="card"><h3>紙感手帳</h3><div class="mini" style="background-color:#faf3e3"><span class="mnode" style="left:50%;top:56px;transform:translateX(-50%);background:#b5651d;color:#fff">中心</span><span class="mnode" style="left:10px;top:20px;background:#fff8ec">分支</span><span class="mnode" style="right:10px;bottom:14px;background:#fff8ec">分支</span></div><p>米白底＋大地色</p></div>
+<div class="card"><h3>極簡黑白</h3><div class="mini"><span class="mnode" style="left:50%;top:56px;transform:translateX(-50%);background:#1c1c1e;color:#fff">中心</span><span class="mnode" style="left:10px;top:20px;background:#fff;border:1.5px solid #1c1c1e">分支</span><span class="mnode" style="right:10px;bottom:14px;background:#fff;border:1.5px solid #1c1c1e">分支</span></div><p>列印友善</p></div>
+<div class="card"><h3>莫蘭迪</h3><div class="mini" style="background-color:#f4f1ec"><span class="mnode" style="left:50%;top:56px;transform:translateX(-50%);background:#8a9a8b;color:#fff">中心</span><span class="mnode" style="left:10px;top:20px;background:#d9c7b8">分支</span><span class="mnode" style="right:10px;bottom:14px;background:#b8c4ce">分支</span></div><p>低飽和柔和配色</p></div>
+<div class="card"><h3>＋ 存成自訂主題</h3><div class="mini" style="display:flex;align-items:center;justify-content:center;color:#8e8e93;font-size:28px">＋</div><p>把目前整圖配色存下來重用</p></div>
+</div></section>
+
+<section class="screen" id="s23"><h2>23 標籤／標記篩選</h2>
+<div class="note"><b>互動規格</b>：工具膠囊「篩選」開啟浮動列，列出本圖所有標籤與標記（優先級／進度），點選多個＝交集（AND）；不符合的節點淡化（不隱藏，保持結構脈絡），命中數即時顯示；摺疊分支內有命中時自動展開並標記。清除篩選恢復原狀，篩選狀態不寫入檔案。</div>
+<div class="win"><div class="titlebar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span> 產品規劃.xmind — MindBridge</div>
+<div class="body"><div class="canvas">
+<div class="pill">＋子主題　＋自由主題　關聯　外框　概要　標籤　篩選 ●　匯出 ▾</div>
+<div class="chipbar"><span class="tag on">待辦</span><span class="tag pink">重要</span><span class="tag green on">已完成</span><span class="tag">⚑ 高優先</span><span style="color:#6e6e73">命中 3 個主題 · </span><a href="#" onclick="return false">清除</a></div>
+<svg class="wires" viewBox="0 0 800 520" preserveAspectRatio="none">
+<path d="M400 300 C 500 300, 520 200, 600 200" stroke="#30b0c7" stroke-width="3" fill="none"/>
+<path d="M400 300 C 500 300, 520 400, 600 400" stroke="#ff9f0a" stroke-width="3" fill="none"/>
+<path d="M400 300 C 300 300, 280 200, 200 200" stroke="#bf5af2" stroke-width="3" fill="none"/>
+</svg>
+<div class="node center" style="left:50%;top:300px;transform:translate(-50%,-50%)">產品規劃</div>
+<div class="node" style="left:75%;top:200px;transform:translate(-50%,-50%);background:#e0f5f9">功能清單 <span class="tag on" style="margin:0">待辦</span></div>
+<div class="node dim" style="left:75%;top:400px;transform:translate(-50%,-50%);background:#fff1de">時程</div>
+<div class="node" style="left:25%;top:200px;transform:translate(-50%,-50%);background:#f3e8ff">市場分析 <span class="tag green on" style="margin:0">已完成</span></div>
+<div class="node dim" style="left:25%;top:400px;transform:translate(-50%,-50%);background:#ffe8f1">競品</div>
+<div class="zoom">− 100% ＋　⛶</div>
+</div></div>
+<div class="sheetbar"><span class="sheet">產品規劃</span><span class="sheet off">競品</span><span>＋</span><span style="margin-left:auto;color:#6e6e73">篩選中：待辦＋已完成</span></div>
+</div></section>
+
+<section class="screen" id="s24"><h2>24 快速輸入 Quick Entry</h2>
+<div class="note"><b>互動規格</b>：<span class="kbd">⌘⇧⏎</span> 開啟快速輸入面板（浮在畫布中央），像大綱一樣連續打字：<span class="kbd">⏎</span> 下一個同級、<span class="kbd">Tab</span> 降一層、<span class="kbd">⇧Tab</span> 升一層，左側即時預覽將建立的樹；貼上多行文字自動依縮排拆成節點。<span class="kbd">⌘⏎</span> 套用到選取節點之下，<span class="kbd">Esc</span> 取消不留痕。適合會議中先快速倒想法、之後再整理版面。</div>
+<div class="win"><div class="titlebar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span> 產品規劃.xmind — MindBridge</div>
+<div class="body"><div class="canvas">
+<div class="pill">＋子主題　＋自由主題　關聯　外框　概要　標籤　匯出 ▾</div>
+<div class="node center dim" style="left:50%;top:400px;transform:translate(-50%,-50%)">產品規劃</div>
+<div class="qe">
+<div class="head"><span>快速輸入 — 加入到「功能清單」之下</span><span style="color:#8e8e93">⌘⇧⏎</span></div>
+<div class="row"><span>•</span> 搜尋</div>
+<div class="row"><span class="ind">　└</span> 全文檢索</div>
+<div class="row"><span class="ind">　└</span> 篩選器</div>
+<div class="row cur"><span>•</span> 匯出格式<span style="color:#0a84ff">▏</span></div>
+<div class="foot">⏎ 同級　Tab 降層　⇧Tab 升層　⌘⏎ 套用（將新增 4 個主題）　Esc 取消<br>貼上多行文字會依縮排自動拆節點</div>
+</div>
+<div class="zoom">− 100% ＋　⛶</div>
+</div></div>
+<div class="sheetbar"><span class="sheet">產品規劃</span><span class="sheet off">競品</span><span>＋</span><span style="margin-left:auto;color:#6e6e73">42 個主題 · 已自動儲存</span></div>
+</div></section>
+
+</main></div>
+<script>
+document.querySelectorAll('nav button').forEach(function(b){
+  b.addEventListener('click',function(){
+    document.querySelectorAll('nav button').forEach(function(x){x.classList.remove('on')});
+    document.querySelectorAll('.screen').forEach(function(x){x.classList.remove('on')});
+    b.classList.add('on');
+    document.getElementById(b.dataset.s).classList.add('on');
+  });
+});
+</script>
+</body></html>

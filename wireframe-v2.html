@@ -1,0 +1,63 @@
+<!DOCTYPE html><html lang="zh-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MindBridge Wireframe v2 — B 浮動工具＋A 右側檢視器＋底部 Sheet</title>
+<style>
+*{box-sizing:border-box}body{font-family:-apple-system,"PingFang TC",sans-serif;margin:0;background:#f2f2f4;color:#1c1c1e}
+header{padding:20px 24px 8px}h1{font-size:20px;margin:0 0 4px}p.sub{color:#6e6e73;margin:0;font-size:13px;line-height:1.6}
+.wrap{padding:14px 24px 28px}
+.note{background:#fff;border-radius:12px;padding:14px 18px;font-size:14px;line-height:1.8;margin-bottom:14px}
+.note b{color:#0a84ff}.kbd{background:#ececf0;border-radius:5px;padding:1px 6px;font-size:12px;font-family:ui-monospace,monospace}
+.win{background:#fff;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.14);overflow:hidden;border:1px solid #dcdce0}
+.titlebar{display:flex;align-items:center;gap:8px;background:#ececf0;padding:10px 14px;font-size:13px;color:#48484a}
+.dot{width:12px;height:12px;border-radius:50%}.r{background:#ff5f57}.y{background:#febc2e}.g{background:#28c840}
+.body{display:flex;min-height:500px}
+.canvas{flex:1;position:relative;background:radial-gradient(circle,#dcdce0 1px,transparent 1px);background-size:22px 22px;background-color:#fdfdfe;overflow:hidden}
+.pill{position:absolute;top:14px;left:50%;transform:translateX(-50%);background:#fff;border:1px solid #dcdce0;border-radius:999px;padding:7px 16px;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.12);z-index:3;white-space:nowrap}
+.node{position:absolute;border-radius:10px;padding:7px 14px;font-size:13px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.12);white-space:nowrap}
+.node.center{background:#0a84ff;color:#fff;font-size:15px;padding:11px 20px;border-radius:14px}
+.node.sel{outline:3px solid #ffd60a}
+svg.wires{position:absolute;inset:0;width:100%;height:100%}
+.zoom{position:absolute;right:14px;bottom:14px;background:#fff;border:1px solid #dcdce0;border-radius:10px;padding:6px 10px;font-size:13px;box-shadow:0 2px 10px rgba(0,0,0,.1)}
+.minimap{position:absolute;right:14px;bottom:58px;width:130px;height:84px;background:rgba(255,255,255,.9);border:1px solid #dcdce0;border-radius:10px;font-size:10px;color:#8e8e93;display:flex;align-items:center;justify-content:center}
+.insp{width:230px;background:#f7f7fa;border-left:1px solid #e3e3e8;padding:14px;font-size:13px}
+.insp h4{margin:14px 0 8px;font-size:12px;color:#8e8e93;letter-spacing:.05em}.insp h4:first-child{margin-top:0}
+.swatches{display:flex;gap:6px}.sw{width:24px;height:24px;border-radius:7px;border:2px solid #fff;box-shadow:0 0 0 1px #d1d1d6}.sw.on{box-shadow:0 0 0 2px #0a84ff}
+.field{background:#fff;border:1px solid #dcdce0;border-radius:8px;padding:7px 10px;display:flex;justify-content:space-between}
+.seg{display:flex;background:#ececf0;border-radius:9px;padding:3px}.seg span{flex:1;text-align:center;padding:5px 0;border-radius:7px}.seg span.on{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.15);font-weight:600}
+.sheetbar{display:flex;gap:4px;background:#ececf0;padding:7px 14px;font-size:13px;align-items:center}
+.sheet{background:#fff;border-radius:7px 7px 0 0;padding:5px 14px}.sheet.off{background:#dcdce0;color:#636366}
+</style></head><body>
+<header><h1>MindBridge Wireframe v2</h1><p class="sub">B 的浮動工具膠囊＋A 的右側檢視器＋底部 Sheet 列。左側檔案列表拿掉（檔案用 macOS 原生開啟/最近文件），畫布保持最大。</p></header>
+<div class="wrap">
+<div class="note">
+<b>版面組成</b>：頂部中央浮動工具膠囊（新增/關聯/外框/標籤/匯出）・中央全幅畫布（點陣背景、彩色分支、選取高亮）・右側檢視器（樣式/形狀/結構/備註/標籤，可收合）・底部 Sheet 分頁列・右下小地圖＋縮放。<br>
+<b>互動預設</b>：<span class="kbd">Tab</span> 新增子主題　<span class="kbd">Enter</span> 新增同級　<span class="kbd">Delete</span> 刪除　方向鍵移動選取　雙擊編輯文字　拖曳節點改父層　捏合/⌘滾輪縮放　空白處拖曳平移　<span class="kbd">⌘\</span> 收合檢視器
+</div>
+<div class="win">
+<div class="titlebar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>&nbsp;產品規劃.xmind — 已編輯</div>
+<div class="body">
+<div class="canvas">
+<div class="pill">＋子主題　＋同級　｜　關聯　外框　概要　標籤　｜　匯出 ▾</div>
+<svg class="wires"><path d="M415 250 C 500 250, 500 110, 585 110" stroke="#ff453a" stroke-width="3" fill="none"/><path d="M415 250 C 500 250, 500 210, 585 210" stroke="#ff9f0a" stroke-width="3" fill="none"/><path d="M415 250 C 500 250, 500 310, 585 310" stroke="#30d158" stroke-width="3" fill="none"/><path d="M415 250 C 500 250, 500 410, 585 410" stroke="#bf5af2" stroke-width="3" fill="none"/><path d="M285 250 C 200 250, 200 160, 120 160" stroke="#64d2ff" stroke-width="3" fill="none"/><path d="M285 250 C 200 250, 200 340, 120 340" stroke="#ffd60a" stroke-width="3" fill="none"/></svg>
+<div class="node center" style="left:280px;top:228px">產品規劃</div>
+<div class="node sel" style="left:587px;top:96px;background:#ffe5e3">功能需求</div>
+<div class="node" style="left:587px;top:196px;background:#fff0db">使用者研究</div>
+<div class="node" style="left:587px;top:296px;background:#dcf5e3">技術選型</div>
+<div class="node" style="left:587px;top:396px;background:#f3e4fd">上架時程</div>
+<div class="node" style="left:27px;top:146px;background:#dff3ff">競品分析</div>
+<div class="node" style="left:27px;top:326px;background:#fff6cc">預算</div>
+<div class="minimap">小地圖</div><div class="zoom">－ 100% ＋ ⛶</div>
+</div>
+<div class="insp">
+<h4>節點樣式</h4>
+<div class="swatches"><span class="sw on" style="background:#ff453a"></span><span class="sw" style="background:#ff9f0a"></span><span class="sw" style="background:#30d158"></span><span class="sw" style="background:#0a84ff"></span><span class="sw" style="background:#bf5af2"></span></div>
+<h4>形狀</h4><div class="field"><span>▭ 圓角矩形</span><span>▾</span></div>
+<h4>字體</h4><div class="field"><span>PingFang TC · 14</span><span>B</span></div>
+<h4>結構</h4><div class="field"><span>心智圖（左右展開）</span><span>▾</span></div>
+<h4>分支線條</h4><div class="seg"><span class="on">曲線</span><span>折線</span><span>直線</span></div>
+<h4>標籤</h4><div>🏷 重要　🏷 待確認　＋</div>
+<h4>備註</h4><div class="field" style="color:#8e8e93"><span>點此加入備註…</span></div>
+<h4>標記</h4><div>🚩 優先級　◐ 進度　⭐</div>
+</div>
+</div>
+<div class="sheetbar"><span class="sheet">總覽</span><span class="sheet off">技術架構</span><span class="sheet off">時程</span><span>＋</span><span style="flex:1"></span><span style="color:#636366">6 個主題 · 已自動儲存</span></div>
+</div></div></body></html>

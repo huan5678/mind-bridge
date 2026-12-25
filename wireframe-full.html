@@ -1,0 +1,406 @@
+<!DOCTYPE html><html lang="zh-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MindBridge 全畫面 Wireframe</title>
+<style>
+*{box-sizing:border-box}body{font-family:-apple-system,"PingFang TC",sans-serif;margin:0;background:#f2f2f4;color:#1c1c1e}
+header{padding:18px 24px 6px}h1{font-size:20px;margin:0 0 4px}p.sub{color:#6e6e73;margin:0;font-size:13px;line-height:1.6}
+.layout{display:flex;gap:18px;padding:14px 24px 32px;align-items:flex-start}
+nav{width:228px;flex:none;background:#fff;border-radius:14px;padding:12px;position:sticky;top:14px;box-shadow:0 2px 12px rgba(0,0,0,.06)}
+nav h4{margin:12px 8px 6px;font-size:11px;color:#8e8e93;letter-spacing:.06em}nav h4:first-child{margin-top:2px}
+nav button{display:block;width:100%;text-align:left;border:0;background:none;padding:7px 10px;border-radius:8px;font-size:13.5px;cursor:pointer;color:#1c1c1e}
+nav button:hover{background:#f2f2f7}nav button.on{background:#0a84ff;color:#fff;font-weight:600}
+main{flex:1;min-width:0}
+.screen{display:none}.screen.on{display:block}
+.screen h2{font-size:17px;margin:2px 0 8px}
+.note{background:#fff;border-radius:12px;padding:12px 16px;font-size:13.5px;line-height:1.8;margin-bottom:14px}
+.note b{color:#0a84ff}.kbd{background:#ececf0;border-radius:5px;padding:1px 6px;font-size:12px;font-family:ui-monospace,monospace}
+.win{background:#fff;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.14);overflow:hidden;border:1px solid #dcdce0}
+.titlebar{display:flex;align-items:center;gap:8px;background:#ececf0;padding:10px 14px;font-size:13px;color:#48484a}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}.r{background:#ff5f57}.y{background:#febc2e}.g{background:#28c840}
+.body{display:flex;min-height:500px}
+.canvas{flex:1;position:relative;background:radial-gradient(circle,#dcdce0 1px,transparent 1px);background-size:22px 22px;background-color:#fdfdfe;overflow:hidden;min-height:500px}
+.pill{position:absolute;top:14px;left:50%;transform:translateX(-50%);background:#fff;border:1px solid #dcdce0;border-radius:999px;padding:7px 16px;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.12);z-index:5;white-space:nowrap}
+.pill .dim{color:#c7c7cc}
+.node{position:absolute;border-radius:10px;padding:7px 14px;font-size:13px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.12);white-space:nowrap;z-index:2}
+.node.center{background:#0a84ff;color:#fff;font-size:15px;padding:11px 20px;border-radius:14px}
+.node.sel{outline:3px solid #ffd60a}
+.node.small{font-size:12px;padding:5px 10px;font-weight:500}
+svg.wires{position:absolute;inset:0;width:100%;height:100%;z-index:1}
+.zoom{position:absolute;right:14px;bottom:14px;background:#fff;border:1px solid #dcdce0;border-radius:10px;padding:6px 10px;font-size:13px;box-shadow:0 2px 10px rgba(0,0,0,.1);z-index:5}
+.minimap{position:absolute;right:14px;bottom:58px;width:130px;height:84px;background:rgba(255,255,255,.92);border:1px solid #dcdce0;border-radius:10px;z-index:5;overflow:hidden}
+.insp{width:232px;flex:none;background:#f7f7fa;border-left:1px solid #e3e3e8;padding:14px;font-size:13px}
+.insp h4{margin:14px 0 8px;font-size:12px;color:#8e8e93;letter-spacing:.05em}.insp h4:first-child{margin-top:0}
+.swatches{display:flex;gap:6px}.sw{width:24px;height:24px;border-radius:7px;border:2px solid #fff;box-shadow:0 0 0 1px #d1d1d6}.sw.on{box-shadow:0 0 0 2px #0a84ff}
+.field{background:#fff;border:1px solid #dcdce0;border-radius:8px;padding:7px 10px;display:flex;justify-content:space-between;gap:8px}
+.seg{display:flex;background:#ececf0;border-radius:9px;padding:3px}.seg span{flex:1;text-align:center;padding:5px 0;border-radius:7px;font-size:12.5px}.seg span.on{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.15);font-weight:600}
+.sheetbar{display:flex;gap:4px;background:#ececf0;padding:7px 14px;font-size:13px;align-items:center;position:relative}
+.sheet{background:#fff;border-radius:7px 7px 0 0;padding:5px 14px}.sheet.off{background:#dcdce0;color:#636366}
+.menu{position:absolute;background:rgba(255,255,255,.97);border:1px solid #dcdce0;border-radius:11px;box-shadow:0 10px 32px rgba(0,0,0,.2);padding:5px;font-size:13px;z-index:9;min-width:230px}
+.menu .mi{display:flex;justify-content:space-between;gap:24px;padding:6px 10px;border-radius:7px;white-space:nowrap}
+.menu .mi:hover,.menu .mi.hl{background:#0a84ff;color:#fff}.menu .mi .sc{color:#8e8e93}.menu .mi.hl .sc{color:#d6ebff}
+.menu hr{border:0;border-top:1px solid #e3e3e8;margin:5px 8px}
+.dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff;border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.28);z-index:9;border:1px solid #dcdce0}
+.btn{border:1px solid #d1d1d6;background:#fff;border-radius:8px;padding:6px 16px;font-size:13px}.btn.primary{background:#0a84ff;color:#fff;border-color:#0a84ff;font-weight:600}
+.badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;border-radius:999px;background:#48484a;color:#fff;font-size:11px;padding:0 6px;vertical-align:middle}
+.foldmark{display:inline-flex;width:18px;height:18px;border-radius:50%;background:#fff;border:2px solid #8e8e93;align-items:center;justify-content:center;font-size:12px;color:#48484a;vertical-align:middle}
+.tag{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;background:#e8f3ff;color:#0a84ff;margin:0 4px 6px 0}
+table.keys{border-collapse:collapse;width:100%;font-size:13.5px}table.keys td{padding:7px 10px;border-bottom:1px solid #eeeef2}table.keys td:first-child{width:180px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.card{background:#fff;border:1px solid #e3e3e8;border-radius:12px;padding:14px}
+.card h3{margin:0 0 8px;font-size:14px}.card p{margin:8px 0 0;font-size:12.5px;color:#6e6e73;line-height:1.6}
+.mini{height:150px;position:relative;background:radial-gradient(circle,#e3e3e8 1px,transparent 1px);background-size:16px 16px;background-color:#fdfdfe;border-radius:9px;overflow:hidden}
+.mnode{position:absolute;border-radius:7px;padding:3px 9px;font-size:11px;font-weight:600;white-space:nowrap;z-index:2}
+.toggle{width:38px;height:22px;border-radius:999px;background:#d1d1d6;position:relative;flex:none}.toggle.on{background:#30d158}
+.toggle:after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.toggle.on:after{left:18px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:9px 0;border-bottom:1px solid #eeeef2;font-size:13.5px}
+.caret{display:inline-block;width:2px;height:15px;background:#0a84ff;vertical-align:-2px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.ime{background:#1c1c1e;color:#fff;border-radius:8px;padding:6px 10px;font-size:12.5px;box-shadow:0 6px 20px rgba(0,0,0,.3);white-space:nowrap}
+.ime .cand{background:#0a84ff;border-radius:4px;padding:0 5px}
+.searchbar{position:absolute;top:60px;right:16px;background:#fff;border:1px solid #dcdce0;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:9px 12px;z-index:9;font-size:13px;display:flex;gap:10px;align-items:center}
+mark{background:#ffd60a;border-radius:3px;padding:0 2px}
+.dropzone{position:absolute;inset:18px;border:3px dashed #0a84ff;border-radius:18px;background:rgba(10,132,255,.07);z-index:8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#0a84ff;font-weight:600}
+</style></head><body>
+<header><h1>MindBridge 全畫面 Wireframe</h1>
+<p class="sub">版面：B 浮動工具膠囊＋A 右側檢視器＋A 底部 Sheet 列，無左側檔案列表。範例圖統一為「產品規劃」。左側切換 18 個畫面，每個畫面下方（上方註記區）附互動規格。</p></header>
+<div class="layout">
+<nav id="nav">
+<h4>編輯</h4>
+<button data-s="s1" class="on">1 主畫布</button>
+<button data-s="s2">2 節點文字編輯</button>
+<button data-s="s3">3 右鍵選單</button>
+<button data-s="s4">4 工具膠囊展開</button>
+<button data-s="s5">5 檢視器分頁</button>
+<button data-s="s14">14 摺疊分支</button>
+<h4>結構與元素</h4>
+<button data-s="s6">6 結構版面切換</button>
+<button data-s="s7">7 關聯線/外框/概要</button>
+<button data-s="s8">8 搜尋 ⌘F</button>
+<button data-s="s16">16 小地圖與縮放</button>
+<h4>檔案</h4>
+<button data-s="s9">9 開啟檔案/拖放</button>
+<button data-s="s10">10 新建文件範本</button>
+<button data-s="s11">11 匯出對話框</button>
+<button data-s="s15">15 多 Sheet 管理</button>
+<button data-s="s17">17 復原與自動儲存</button>
+<h4>其他</h4>
+<button data-s="s12">12 偏好設定</button>
+<button data-s="s13">13 空狀態</button>
+<button data-s="s18">18 快捷鍵一覽</button>
+</nav>
+<main id="main"></main>
+</div>
+<script>
+// 共用範例圖：產品規劃（右：功能需求/使用者研究/技術選型/上架時程；左：競品分析/預算）
+const NODES=[
+ {t:'產品規劃',x:280,y:228,c:'center'},
+ {t:'功能需求',x:587,y:96,bg:'#ffe5e3',id:'req'},
+ {t:'使用者研究',x:587,y:196,bg:'#fff0db'},
+ {t:'技術選型',x:587,y:296,bg:'#dcf5e3'},
+ {t:'上架時程',x:587,y:396,bg:'#f3e4fd'},
+ {t:'競品分析',x:27,y:146,bg:'#dff3ff'},
+ {t:'預算',x:27,y:326,bg:'#fff6cc'}];
+const WIRES=`<svg class="wires" viewBox="0 0 760 500" preserveAspectRatio="none">
+<path d="M415 250 C 500 250, 500 110, 585 110" stroke="#ff453a" stroke-width="3" fill="none"/>
+<path d="M415 250 C 500 250, 500 210, 585 210" stroke="#ff9f0a" stroke-width="3" fill="none"/>
+<path d="M415 250 C 500 250, 500 310, 585 310" stroke="#30d158" stroke-width="3" fill="none"/>
+<path d="M415 250 C 500 250, 500 410, 585 410" stroke="#bf5af2" stroke-width="3" fill="none"/>
+<path d="M285 250 C 200 250, 200 160, 120 160" stroke="#64d2ff" stroke-width="3" fill="none"/>
+<path d="M285 250 C 200 250, 200 340, 120 340" stroke="#ffd60a" stroke-width="3" fill="none"/></svg>`;
+function nodes(sel,extra={}){
+ return NODES.map(n=>{
+  const label=extra[n.id]||extra[n.t]||n.t;
+  const hide=extra.hide&&extra.hide.includes(n.t);
+  if(hide)return'';
+  return `<div class="node ${n.c||''} ${sel===n.t?'sel':''}" style="left:${n.x}px;top:${n.y}px;${n.bg?`background:${n.bg}`:''}">${label}</div>`;
+ }).join('');
+}
+function minimap(){return `<div class="minimap"><svg width="130" height="84"><rect x="52" y="34" width="26" height="14" rx="4" fill="#0a84ff"/><rect x="92" y="10" width="24" height="10" rx="3" fill="#ffb3ad"/><rect x="92" y="30" width="24" height="10" rx="3" fill="#ffd9a8"/><rect x="92" y="50" width="24" height="10" rx="3" fill="#a8e6bb"/><rect x="92" y="68" width="24" height="10" rx="3" fill="#ddb8f5"/><rect x="8" y="20" width="24" height="10" rx="3" fill="#a8dcff"/><rect x="8" y="58" width="24" height="10" rx="3" fill="#ffe58a"/><rect x="30" y="14" width="78" height="56" fill="none" stroke="#0a84ff" stroke-width="1.5" rx="3"/></svg></div>`}
+function canvas(sel='功能需求',extra={},overlay=''){
+ return `<div class="canvas"><div class="pill">＋子主題　＋同級　｜　關聯　外框　概要　標籤　｜　匯出 ▾</div>${WIRES}${nodes(sel,extra)}${overlay}${minimap()}<div class="zoom">－ 100% ＋ ⛶</div></div>`;
+}
+function insp(tab='樣式'){
+ const tabs=['樣式','結構','備註','標籤'].map(t=>`<span class="${t===tab?'on':''}">${t}</span>`).join('');
+ let body='';
+ if(tab==='樣式')body=`<h4>節點顏色</h4><div class="swatches"><span class="sw on" style="background:#ff453a"></span><span class="sw" style="background:#ff9f0a"></span><span class="sw" style="background:#30d158"></span><span class="sw" style="background:#0a84ff"></span><span class="sw" style="background:#bf5af2"></span></div>
+ <h4>形狀</h4><div class="field"><span>▭ 圓角矩形</span><span>▾</span></div>
+ <h4>字體</h4><div class="field"><span>PingFang TC · 14</span><span><b>B</b> <i>I</i></span></div>
+ <h4>分支線條</h4><div class="seg"><span class="on">曲線</span><span>折線</span><span>直線</span></div>
+ <h4>彩虹分支</h4><div class="row" style="border:0;padding:2px 0"><span>自動配色</span><span class="toggle on"></span></div>`;
+ if(tab==='結構')body=`<h4>版面結構</h4><div class="field"><span>心智圖（左右展開）</span><span>▾</span></div>
+ <h4>分支間距</h4><div class="field"><span>水平 90 · 垂直 24</span><span>↔</span></div>
+ <h4>對齊</h4><div class="seg"><span class="on">自動</span><span>手動</span></div>
+ <h4>套用範圍</h4><div class="seg"><span class="on">整張圖</span><span>此分支</span></div>
+ <p style="color:#8e8e93;line-height:1.7">切換結構即時重排版，節點資料不變；手動拖曳過的節點切換後回到自動位置。</p>`;
+ if(tab==='備註')body=`<h4>備註（功能需求）</h4>
+ <div style="background:#fff;border:1px solid #dcdce0;border-radius:9px;padding:10px;line-height:1.8;min-height:150px">MVP 先做讀 .xmind 與畫布編輯。<br>寫回要保留未知欄位，避免 XMind 開啟遺失資料。<span class="caret"></span></div>
+ <h4>超連結</h4><div class="field"><span style="color:#0a84ff">PLAN.md 規格文件</span><span>↗</span></div>
+ <h4>附件</h4><div class="field"><span>📎 wireframe-v2.html</span><span>＋</span></div>`;
+ if(tab==='標籤')body=`<h4>標籤</h4><div><span class="tag">🏷 重要 ✕</span><span class="tag">🏷 待確認 ✕</span><span class="tag" style="background:#f2f2f7;color:#636366">＋ 新增</span></div>
+ <h4>優先級</h4><div style="font-size:17px">🚩1　🚩2　🚩3　🚩4　🚩5</div>
+ <h4>進度</h4><div style="font-size:17px">○ ◔ ◑ ◕ ●</div>
+ <h4>其他標記</h4><div style="font-size:17px">⭐ ❓ ⚠️ ✅ 📌</div>
+ <p style="color:#8e8e93;line-height:1.7">標記顯示在節點文字左側，對應 .xmind 的 markers 欄位。</p>`;
+ return `<div class="insp"><div class="seg" style="margin-bottom:6px">${tabs}</div>${body}</div>`;
+}
+function sheetbar(extra=''){return `<div class="sheetbar"><span class="sheet">總覽</span><span class="sheet off">技術架構</span><span class="sheet off">時程</span><span>＋</span><span style="flex:1"></span><span style="color:#636366">6 個主題 · 已自動儲存</span>${extra}</div>`}
+function win(inner,title='產品規劃.xmind — 已編輯'){return `<div class="win"><div class="titlebar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>&nbsp;${title}</div>${inner}</div>`}
+function full(sel,extra,overlay,tab){return win(`<div class="body">${canvas(sel,extra,overlay)}${insp(tab)}</div>${sheetbar()}`)}
+</script>
+<script>
+const S={};
+S.s1={t:'1 主畫布（編輯中）',n:`<b>狀態</b>：選取「功能需求」（黃色外框），右側檢視器展開顯示該節點樣式。<b>互動</b>：<span class="kbd">Tab</span> 新增子主題、<span class="kbd">Enter</span> 同級、方向鍵移動選取、拖曳節點改父層（拖曳時目標節點亮起、放開重新排版）、空白處拖曳平移、捏合/⌘滾輪縮放、<span class="kbd">⌘\\</span> 收合檢視器。`,
+ h:full('功能需求')};
+
+S.s2={t:'2 節點文字編輯中',n:`<b>進入編輯</b>：雙擊節點、選取後按 <span class="kbd">Space</span> 或直接打字。<b>結束</b>：<span class="kbd">Enter</span> 確認並新增同級、<span class="kbd">Tab</span> 確認並新增子主題、<span class="kbd">Esc</span> 取消還原、點畫布空白確認。<b>輸入法</b>：組字中節點寬度即時撐開、候選字視窗跟隨游標，組字未確認前 Enter 不觸發新增。`,
+ h:full('功能需求',{req:`功能需求<span style="text-decoration:underline">ㄒㄧㄣ</span><span class="caret"></span>`},
+ `<div class="ime" style="position:absolute;left:587px;top:138px;z-index:9">1 <span class="cand">新</span> 2 心 3 欣 4 鑫　<span style="color:#aeaeb2">注音</span></div>
+  <div style="position:absolute;left:587px;top:64px;font-size:11px;color:#8e8e93;z-index:9">編輯中 · Enter 確認 · Esc 取消</div>`)};
+
+S.s3={t:'3 右鍵選單（節點 Context Menu）',n:`<b>觸發</b>：節點上按右鍵或 <span class="kbd">Ctrl</span>+點按；選單在游標處開啟、超出畫面自動翻邊。<b>規則</b>：中心主題不顯示「刪除/複製一份」；摺疊項目依狀態顯示摺疊/展開；快捷鍵與鍵盤操作一致。`,
+ h:full('功能需求',{},`<div class="menu" style="left:610px;top:128px">
+ <div class="mi hl"><span>新增子主題</span><span class="sc">Tab</span></div>
+ <div class="mi"><span>新增同級主題</span><span class="sc">Enter</span></div>
+ <div class="mi"><span>編輯文字</span><span class="sc">Space</span></div><hr>
+ <div class="mi"><span>複製</span><span class="sc">⌘C</span></div>
+ <div class="mi"><span>貼上為子主題</span><span class="sc">⌘V</span></div>
+ <div class="mi"><span>複製一份</span><span class="sc">⌘D</span></div><hr>
+ <div class="mi"><span>摺疊分支</span><span class="sc">⌘.</span></div>
+ <div class="mi"><span>加入標籤…</span><span class="sc"></span></div>
+ <div class="mi"><span>加入備註…</span><span class="sc">⌘⇧N</span></div>
+ <div class="mi"><span>插入圖片…</span><span class="sc"></span></div><hr>
+ <div class="mi" style="color:#ff3b30"><span>刪除主題</span><span class="sc">Delete</span></div></div>`)};
+
+S.s4={t:'4 浮動工具膠囊展開（匯出下拉）',n:`<b>膠囊</b>：固定畫布頂部中央，隨視窗寬度置中；窄視窗時次要工具收進「⋯」。<b>匯出下拉</b>：點「匯出 ▾」展開，選格式後開啟匯出對話框（畫面 11）；<span class="kbd">Esc</span> 或點空白關閉。無選取節點時「關聯/外框/概要」呈灰色停用。`,
+ h:win(`<div class="body"><div class="canvas">
+ <div class="pill">＋子主題　＋同級　｜　<span class="dim">關聯　外框　概要</span>　標籤　｜　<b style="color:#0a84ff">匯出 ▴</b></div>
+ ${WIRES}${nodes('')}
+ <div class="menu" style="left:50%;top:52px;transform:translateX(70px);min-width:210px">
+ <div class="mi hl"><span>🖼 匯出 PNG…</span><span class="sc">⌘⇧E</span></div>
+ <div class="mi"><span>📄 匯出 PDF…</span><span class="sc"></span></div>
+ <div class="mi"><span>📝 匯出 Markdown 大綱</span><span class="sc"></span></div>
+ <div class="mi"><span>🧠 另存 .xmind…</span><span class="sc">⌘⇧S</span></div><hr>
+ <div class="mi"><span>🖨 列印…</span><span class="sc">⌘P</span></div></div>
+ ${minimap()}<div class="zoom">－ 100% ＋ ⛶</div></div>${insp()}</div>${sheetbar()}`)};
+
+S.s5={t:'5 檢視器各分頁',n:`<b>分頁</b>：樣式（顏色/形狀/字體/線條/彩虹分支）、結構（版面/間距/對齊/套用範圍）、備註（備註編輯/超連結/附件）、標籤（標籤/優先級/進度/標記）。點下方按鈕切換檢視器分頁示意；未選取節點時顯示整張圖設定（背景/主題）。`,
+ h:`<div style="margin-bottom:12px;display:flex;gap:8px">${['樣式','結構','備註','標籤'].map((t,i)=>`<button class="btn ${i===0?'primary':''}" onclick="inspTab('${t}',this)">${t}</button>`).join('')}</div>
+ <div id="inspDemo">${full('功能需求')}</div>
+ <script>function inspTab(t,btn){btn.parentElement.querySelectorAll('.btn').forEach(b=>b.classList.remove('primary'));btn.classList.add('primary');document.getElementById('inspDemo').innerHTML=full('功能需求',{},'',t)}<\/script>`};
+
+function miniMap(kind){
+ const c=`<div class="mnode" style="background:#0a84ff;color:#fff">產品規劃</div>`;
+ if(kind==='mind')return `<svg class="wires" viewBox="0 0 300 150"><path d="M150 75 C185 75,185 30,215 30M150 75 C185 75,185 75,215 75M150 75 C185 75,185 120,215 120M150 75 C115 75,115 45,85 45M150 75 C115 75,115 105,85 105" stroke="#aeaeb2" stroke-width="2.5" fill="none"/></svg>
+  <div class="mnode" style="left:118px;top:64px;background:#0a84ff;color:#fff">產品規劃</div>
+  <div class="mnode" style="left:217px;top:20px;background:#ffe5e3">功能需求</div><div class="mnode" style="left:217px;top:65px;background:#fff0db">使用者研究</div><div class="mnode" style="left:217px;top:110px;background:#dcf5e3">技術選型</div>
+  <div class="mnode" style="left:8px;top:35px;background:#dff3ff">競品分析</div><div class="mnode" style="left:30px;top:95px;background:#fff6cc">預算</div>`;
+ if(kind==='logic')return `<svg class="wires" viewBox="0 0 300 150"><path d="M95 75 L130 75 M130 25 L130 125 M130 25 L165 25 M130 58 L165 58 M130 92 L165 92 M130 125 L165 125" stroke="#aeaeb2" stroke-width="2.5" fill="none"/></svg>
+  <div class="mnode" style="left:8px;top:64px;background:#0a84ff;color:#fff">產品規劃</div>
+  <div class="mnode" style="left:167px;top:15px;background:#dff3ff">競品分析</div><div class="mnode" style="left:167px;top:48px;background:#ffe5e3">功能需求</div><div class="mnode" style="left:167px;top:82px;background:#fff0db">使用者研究</div><div class="mnode" style="left:167px;top:115px;background:#dcf5e3">技術選型</div>`;
+ if(kind==='org')return `<svg class="wires" viewBox="0 0 300 150"><path d="M150 40 L150 65 M45 65 L255 65 M45 65 L45 95 M115 65 L115 95 M185 65 L185 95 M255 65 L255 95" stroke="#aeaeb2" stroke-width="2.5" fill="none"/></svg>
+  <div class="mnode" style="left:118px;top:14px;background:#0a84ff;color:#fff">產品規劃</div>
+  <div class="mnode" style="left:10px;top:97px;background:#dff3ff">競品分析</div><div class="mnode" style="left:82px;top:97px;background:#ffe5e3">功能需求</div><div class="mnode" style="left:150px;top:97px;background:#fff0db">使用者研究</div><div class="mnode" style="left:222px;top:97px;background:#dcf5e3">技術選型</div>`;
+ if(kind==='fish')return `<svg class="wires" viewBox="0 0 300 150"><path d="M25 75 L215 75 M75 75 L115 25 M75 75 L115 125 M145 75 L185 25 M145 75 L185 125" stroke="#aeaeb2" stroke-width="2.5" fill="none"/></svg>
+  <div class="mnode" style="left:218px;top:64px;background:#0a84ff;color:#fff">產品規劃</div>
+  <div class="mnode" style="left:105px;top:8px;background:#ffe5e3">功能需求</div><div class="mnode" style="left:175px;top:8px;background:#fff0db">使用者研究</div>
+  <div class="mnode" style="left:105px;top:122px;background:#dcf5e3">技術選型</div><div class="mnode" style="left:175px;top:122px;background:#fff6cc">預算</div>`;
+ return `<svg class="wires" viewBox="0 0 300 150"><path d="M20 85 L280 85" stroke="#0a84ff" stroke-width="3"/><circle cx="55" cy="85" r="5" fill="#64d2ff"/><circle cx="120" cy="85" r="5" fill="#ff453a"/><circle cx="185" cy="85" r="5" fill="#30d158"/><circle cx="250" cy="85" r="5" fill="#bf5af2"/><path d="M55 85 L55 55 M120 85 L120 115 M185 85 L185 55 M250 85 L250 115" stroke="#aeaeb2" stroke-width="2"/></svg>
+  <div class="mnode" style="left:18px;top:32px;background:#dff3ff">競品分析</div><div class="mnode" style="left:88px;top:118px;background:#ffe5e3">功能需求</div>
+  <div class="mnode" style="left:152px;top:32px;background:#dcf5e3">技術選型</div><div class="mnode" style="left:218px;top:118px;background:#f3e4fd">上架時程</div>`;
+}
+S.s6={t:'6 結構版面切換',n:`<b>切換方式</b>：檢視器「結構」分頁或工具膠囊「結構 ▾」；切換即時重排版並保留選取節點與縮放。<b>套用範圍</b>：整張圖或單一分支（對應 .xmind structureClass）。魚骨圖/時間軸為第二期。`,
+ h:`<div class="grid">
+ ${[['心智圖（左右展開）','mind','預設結構，分支依序左右分配，彩虹配色。'],
+    ['邏輯圖（向右）','logic','全部向右展開，適合文件大綱與流程拆解。'],
+    ['組織圖（向下）','org','由上而下，適合組織/分類階層。'],
+    ['魚骨圖','fish','因果分析，分支斜向主骨（第二期）。'],
+    ['時間軸','time','節點沿時間軸交錯排列（第二期）。']]
+   .map(([t,k,d])=>`<div class="card"><h3>${t}${k==='mind'?' <span class="tag">目前</span>':''}</h3><div class="mini">${miniMap(k)}</div><p>${d}</p></div>`).join('')}
+ <div class="card" style="display:flex;align-items:center;justify-content:center;color:#8e8e93;min-height:200px">＋ 更多結構<br>樹狀圖 · 矩陣圖（規劃中）</div></div>`};
+
+S.s7={t:'7 關聯線、外框、概要',n:`<b>關聯線</b>：選兩個節點（⌘ 點選）後按「關聯」，虛線箭頭連接、可加文字標籤，拖曳中點調整弧度。<b>外框</b>：選取同層多個節點按「外框」，圓角框包住並可命名。<b>概要</b>：選取連續同層節點按「概要」，右側大括號彙總出概要節點。三者皆對應 .xmind relationships/boundaries/summaries（第二期）。`,
+ h:full('功能需求',{},`
+ <svg style="position:absolute;inset:0;width:100%;height:100%;z-index:3" viewBox="0 0 760 500" preserveAspectRatio="none">
+  <defs><marker id="ah" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8" fill="#ff3b30"/></marker></defs>
+  <path d="M650 130 C 700 200, 700 330, 665 395" stroke="#ff3b30" stroke-width="2.5" stroke-dasharray="7 5" fill="none" marker-end="url(#ah)"/>
+  <rect x="572" y="172" width="150" height="150" rx="16" fill="rgba(48,209,88,.08)" stroke="#30d158" stroke-width="2" stroke-dasharray="6 4"/>
+  <path d="M730 82 C 748 82, 748 120, 748 160 C 748 200, 748 238, 730 238" stroke="#48484a" stroke-width="2.5" fill="none"/>
+  <path d="M748 160 L762 160" stroke="#48484a" stroke-width="2.5"/></svg>
+ <div class="node small" style="left:676px;top:248px;background:#fff;color:#ff3b30;border:1px solid #ffb3ad">相依</div>
+ <div style="position:absolute;left:582px;top:178px;font-size:11.5px;color:#248a3d;font-weight:600;z-index:4">執行面</div>
+ <div class="node small" style="right:2px;top:146px;background:#48484a;color:#fff">前置作業</div>`)};
+
+S.s8={t:'8 搜尋（⌘F）',n:`<b>開啟</b>：<span class="kbd">⌘F</span> 在畫布右上浮出搜尋列（不遮工具膠囊）。<b>行為</b>：即時比對節點文字、備註、標籤；符合節點黃色高亮，目前結果橘色外框並自動平移置中；<span class="kbd">Enter</span>/<span class="kbd">⇧Enter</span> 上下一個、<span class="kbd">Esc</span> 關閉並清除高亮。摺疊分支內的結果會自動展開。`,
+ h:full('使用者研究',{'使用者研究':'使用者<mark>研究</mark>','競品分析':'競品<mark>分析</mark>'},
+ `<div class="searchbar"><span>🔍</span><span><b>研究</b><span class="caret"></span></span><span style="color:#8e8e93">1 / 2</span><span>⌃</span><span>⌄</span><span style="color:#8e8e93">✕</span></div>
+  <div style="position:absolute;left:587px;top:172px;font-size:11px;color:#b25000;font-weight:600;z-index:9">目前結果 1/2</div>`)};
+</script>
+<script>
+S.s9={t:'9 開啟檔案與拖放',n:`<b>開啟</b>：<span class="kbd">⌘O</span> 用 macOS 原生開啟對話框，篩選 .xmind（新版 JSON 與舊版 XML 皆可）；最近文件在「檔案」選單。<b>拖放</b>：把 .xmind 拖進視窗，畫布顯示藍色虛線提示，放開即在新視窗開啟；拖到 Dock 圖示亦可。無法解析時顯示錯誤說明、不覆蓋目前文件。`,
+ h:`<div class="grid" style="grid-template-columns:1fr 1fr">
+ <div>${win(`<div style="display:flex;min-height:430px">
+   <div style="width:150px;background:#f7f7fa;border-right:1px solid #e3e3e8;padding:14px;font-size:13px;line-height:2.2">🕘 最近使用<br>🖥 桌面<br>📁 文件<br>⬇️ 下載<br>☁️ iCloud Drive</div>
+   <div style="flex:1;padding:16px;font-size:13.5px">
+     <div class="field" style="margin-bottom:12px"><span style="color:#8e8e93">🔍 搜尋</span><span>⌘F</span></div>
+     <div class="row"><span>🧠 <b>產品規劃.xmind</b></span><span style="color:#8e8e93">今天 09:12</span></div>
+     <div class="row"><span>🧠 讀書筆記.xmind</span><span style="color:#8e8e93">昨天</span></div>
+     <div class="row"><span>🧠 旅遊計畫.xmind</span><span style="color:#8e8e93">12/20</span></div>
+     <div class="row" style="color:#c7c7cc"><span>📄 會議紀錄.pdf</span><span>不支援</span></div>
+     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px"><button class="btn">取消</button><button class="btn primary">開啟</button></div>
+   </div></div>`,'開啟')}</div>
+ <div>${win(`<div class="body"><div class="canvas" style="min-height:430px">${WIRES}${nodes('')}
+   <div class="dropzone"><div style="font-size:40px">🧠</div><div>放開以開啟「產品規劃.xmind」</div><div style="font-size:12px;font-weight:400;color:#636366">支援新版與舊版 .xmind 格式</div></div>
+ </div></div>${sheetbar()}`)}</div></div>`};
+
+S.s10={t:'10 新建文件（範本選擇）',n:`<b>觸發</b>：<span class="kbd">⌘N</span> 或啟動時無文件。<b>行為</b>：選範本建立新文件並直接進入編輯、中心主題自動選取可打字；「空白」只給中心主題（見畫面 13）。範本只是預填結構與範例節點，存檔格式相同。`,
+ h:win(`<div style="padding:26px 30px;min-height:520px;background:#fbfbfd">
+ <h3 style="margin:0 0 4px;font-size:18px">新建文件</h3><p style="margin:0 0 18px;color:#6e6e73;font-size:13px">選擇範本，或從空白開始</p>
+ <div class="grid">
+ ${[['空白','mind','只有中心主題，自由發揮。'],['心智圖','mind','左右展開＋彩虹分支，通用思考。'],
+    ['邏輯圖','logic','向右展開，適合大綱與拆解。'],['組織圖','org','向下階層，適合組織與分類。'],
+    ['魚骨圖','fish','因果分析（第二期）。'],['專案規劃','time','預填目標/時程/資源/風險分支。']]
+  .map(([t,k,d],i)=>`<div class="card" style="${i===1?'outline:2.5px solid #0a84ff':''}"><div class="mini" style="height:110px">${miniMap(k)}</div><h3 style="margin-top:10px">${t}</h3><p>${d}</p></div>`).join('')}
+ </div>
+ <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:20px"><button class="btn">取消</button><button class="btn primary">建立</button></div>
+ </div>`,'MindBridge — 新建文件')};
+
+S.s11={t:'11 匯出對話框',n:`<b>流程</b>：工具膠囊「匯出 ▾」選格式後開啟；左側即時預覽、右側選項，改選項預覽即時更新。<b>選項</b>：格式（PNG/PDF/Markdown/.xmind）、範圍（目前 Sheet/全部）、倍率（1x/2x/3x）、背景（白/透明/點陣）、邊距。匯出後顯示完成通知並可在 Finder 顯示。`,
+ h:win(`<div class="body"><div class="canvas">${WIRES}${nodes('')}
+ <div class="dialog" style="width:640px;display:flex;overflow:hidden">
+  <div style="flex:1.2;background:#f2f2f7;padding:18px">
+    <div style="background:#fff;border-radius:10px;height:260px;position:relative;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.1)">
+      <div style="transform:scale(.62);transform-origin:top left;width:760px;height:500px;position:relative">${WIRES}${nodes('')}</div>
+    </div><p style="font-size:12px;color:#6e6e73;text-align:center">預覽 · 產品規劃-總覽.png · 2400 × 1600</p>
+  </div>
+  <div style="flex:1;padding:20px;font-size:13.5px">
+    <h3 style="margin:0 0 14px">匯出</h3>
+    <div class="row"><span>格式</span><span class="field" style="min-width:130px"><span>PNG</span><span>▾</span></span></div>
+    <div class="row"><span>範圍</span><span class="seg" style="width:150px"><span class="on">目前 Sheet</span><span>全部</span></span></div>
+    <div class="row"><span>倍率</span><span class="seg" style="width:150px"><span>1x</span><span class="on">2x</span><span>3x</span></span></div>
+    <div class="row"><span>背景</span><span class="seg" style="width:170px"><span class="on">白色</span><span>透明</span><span>點陣</span></span></div>
+    <div class="row"><span>邊距</span><span>40 px</span></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px"><button class="btn">取消</button><button class="btn primary">匯出…</button></div>
+  </div></div></div></div>${sheetbar()}`)};
+
+S.s12={t:'12 偏好設定',n:`<b>開啟</b>：<span class="kbd">⌘,</span> 獨立視窗，四分頁：一般（啟動/自動儲存）、編輯（新增節點行為/拖曳）、快捷鍵（可自訂、衝突提示）、外觀（淺色/深色/跟隨系統、畫布背景、預設主題色）。變更即時生效，不需按儲存。`,
+ h:win(`<div style="display:flex;min-height:520px">
+ <div style="width:170px;background:#f7f7fa;border-right:1px solid #e3e3e8;padding:16px;font-size:13.5px;line-height:2.4">
+  <div style="background:#0a84ff;color:#fff;border-radius:8px;padding:2px 10px;font-weight:600">⚙️ 一般</div>
+  <div style="padding:2px 10px">✏️ 編輯</div><div style="padding:2px 10px">⌨️ 快捷鍵</div><div style="padding:2px 10px">🎨 外觀</div></div>
+ <div style="flex:1;padding:22px 26px">
+  <h3 style="margin:0 0 10px">一般</h3>
+  <div class="row"><span>啟動時</span><span class="field" style="min-width:190px"><span>開啟上次文件</span><span>▾</span></span></div>
+  <div class="row"><span>自動儲存（每 30 秒）</span><span class="toggle on"></span></div>
+  <div class="row"><span>儲存格式</span><span class="field" style="min-width:190px"><span>.xmind（相容 XMind）</span><span>▾</span></span></div>
+  <h3 style="margin:20px 0 10px">編輯</h3>
+  <div class="row"><span>新增節點後立即編輯文字</span><span class="toggle on"></span></div>
+  <div class="row"><span>Enter 新增同級 / Tab 新增子主題</span><span class="toggle on"></span></div>
+  <div class="row"><span>拖曳節點時顯示對齊輔助線</span><span class="toggle"></span></div>
+  <h3 style="margin:20px 0 10px">外觀</h3>
+  <div class="row"><span>主題</span><span class="seg" style="width:210px"><span>淺色</span><span>深色</span><span class="on">跟隨系統</span></span></div>
+  <div class="row"><span>畫布背景</span><span class="seg" style="width:210px"><span class="on">點陣</span><span>格線</span><span>空白</span></span></div>
+  <p style="color:#8e8e93;font-size:12.5px">快捷鍵分頁：列出全部動作與目前按鍵，點按鍵欄位可錄製新快捷鍵，衝突時紅字提示。</p>
+ </div></div>`,'偏好設定')};
+
+S.s13={t:'13 空狀態（新文件）',n:`<b>狀態</b>：新文件只有中心主題且已選取，直接打字改名。<b>引導</b>：中心主題下方淡色提示 <span class="kbd">Tab</span> 新增第一個分支，新增後提示消失；檢視器顯示整張圖設定。長時間未操作不跳彈窗打擾。`,
+ h:win(`<div class="body"><div class="canvas">
+ <div class="pill">＋子主題　＋同級　｜　<span class="dim">關聯　外框　概要　標籤</span>　｜　匯出 ▾</div>
+ <div class="node center sel" style="left:50%;top:215px;transform:translateX(-50%)">中心主題</div>
+ <div style="position:absolute;left:50%;top:285px;transform:translateX(-50%);color:#aeaeb2;font-size:13.5px;text-align:center;line-height:2">
+   直接打字命名，或按 <span class="kbd">Tab</span> 新增第一個分支<br>
+   <span style="font-size:12px">也可以把 .xmind 檔案拖進來開啟</span></div>
+ <div class="zoom">－ 100% ＋ ⛶</div></div>
+ <div class="insp"><h4>整張圖</h4><div class="field"><span>結構：心智圖（左右）</span><span>▾</span></div>
+ <h4>背景</h4><div class="seg"><span class="on">點陣</span><span>格線</span><span>空白</span></div>
+ <h4>主題色</h4><div class="swatches"><span class="sw on" style="background:#0a84ff"></span><span class="sw" style="background:#30d158"></span><span class="sw" style="background:#ff9f0a"></span><span class="sw" style="background:#bf5af2"></span></div>
+ <p style="color:#8e8e93;line-height:1.7">選取節點後，這裡會切換為節點樣式設定。</p></div>
+ </div><div class="sheetbar"><span class="sheet">Sheet 1</span><span>＋</span><span style="flex:1"></span><span style="color:#636366">1 個主題 · 未命名</span></div>`,'未命名.xmind')};
+
+S.s14={t:'14 摺疊分支狀態',n:`<b>摺疊</b>：節點旁 <span class="kbd">−</span> 圓鈕或 <span class="kbd">⌘.</span>；摺疊後顯示 <span class="kbd">＋</span> 與子節點數徽章，分支線收至該節點。<b>展開</b>：點 ＋ 或方向鍵往子節點方向自動展開。搜尋命中摺疊內節點時自動展開並高亮。摺疊狀態存入 .xmind。`,
+ h:full('技術選型',{
+  '功能需求':'功能需求 <span class="foldmark">＋</span> <span class="badge">3</span>',
+  '競品分析':'競品分析 <span class="foldmark">＋</span> <span class="badge">2</span>',
+  '技術選型':'技術選型 <span class="foldmark">−</span>'},
+ `<div class="node small" style="left:712px;top:262px;background:#dcf5e3">SwiftUI</div>
+  <div class="node small" style="left:712px;top:300px;background:#dcf5e3">ZIPFoundation</div>
+  <div class="node small" style="left:712px;top:338px;background:#dcf5e3">Canvas 繪製</div>
+  <svg style="position:absolute;inset:0;width:100%;height:100%;z-index:1" viewBox="0 0 760 500" preserveAspectRatio="none">
+  <path d="M672 310 C 695 310, 695 272, 710 272 M672 310 L710 310 M672 310 C 695 310, 695 348, 710 348" stroke="#30d158" stroke-width="2.5" fill="none"/></svg>`)};
+
+S.s15={t:'15 多 Sheet 管理',n:`<b>底部 Sheet 列</b>：點分頁切換、<span class="kbd">＋</span> 新增、拖曳分頁排序、雙擊重新命名（inline 編輯）。<b>右鍵選單</b>：重新命名/複製/刪除/新增；刪除最後一張 Sheet 時停用刪除。每張 Sheet 各自保留結構、縮放與選取狀態，切換不遺失。`,
+ h:win(`<div class="body">${canvas('功能需求')}${insp()}</div>
+ <div class="sheetbar"><span class="sheet">總覽</span><span class="sheet off" style="outline:2px solid #0a84ff">技術架構</span><span class="sheet off">時程</span><span>＋</span>
+ <span style="flex:1"></span><span style="color:#636366">3 張 Sheet · 已自動儲存</span>
+ <div class="menu" style="left:120px;bottom:44px;min-width:200px">
+  <div class="mi hl"><span>重新命名</span><span class="sc">雙擊</span></div>
+  <div class="mi"><span>複製 Sheet</span><span class="sc"></span></div>
+  <div class="mi"><span>新增 Sheet</span><span class="sc">⌘⇧T</span></div><hr>
+  <div class="mi" style="color:#ff3b30"><span>刪除 Sheet</span><span class="sc"></span></div></div></div>`)};
+
+S.s16={t:'16 小地圖與縮放控制展開',n:`<b>縮放</b>：右下控制列 －/百分比/＋/適應畫面；點百分比開啟選單（25%–400%、適應畫面 <span class="kbd">⌘0</span>、實際大小 <span class="kbd">⌘1</span>）。<b>小地圖</b>：顯示全圖縮圖與目前視窗框，拖曳視窗框平移、點任意處跳轉；可在偏好設定關閉。大圖時小地圖自動顯示、小圖自動隱藏。`,
+ h:full('功能需求',{},`
+ <div style="position:absolute;right:14px;bottom:150px;width:210px;height:138px;background:rgba(255,255,255,.95);border:1px solid #dcdce0;border-radius:12px;box-shadow:0 8px 26px rgba(0,0,0,.16);z-index:9;overflow:hidden">
+  <svg width="210" height="138"><rect x="88" y="58" width="34" height="20" rx="5" fill="#0a84ff"/>
+  <rect x="150" y="14" width="40" height="15" rx="4" fill="#ffb3ad"/><rect x="150" y="46" width="40" height="15" rx="4" fill="#ffd9a8"/>
+  <rect x="150" y="78" width="40" height="15" rx="4" fill="#a8e6bb"/><rect x="150" y="110" width="40" height="15" rx="4" fill="#ddb8f5"/>
+  <rect x="14" y="30" width="40" height="15" rx="4" fill="#a8dcff"/><rect x="14" y="92" width="40" height="15" rx="4" fill="#ffe58a"/>
+  <rect x="52" y="24" width="116" height="90" fill="none" stroke="#0a84ff" stroke-width="2" rx="4"/></svg>
+  <div style="position:absolute;left:8px;top:6px;font-size:11px;color:#8e8e93">小地圖 · 拖曳藍框平移</div></div>
+ <div class="menu" style="right:14px;bottom:52px;min-width:190px">
+  <div class="mi"><span>25%</span><span class="sc"></span></div>
+  <div class="mi"><span>50%</span><span class="sc"></span></div>
+  <div class="mi hl"><span>100%（實際大小）</span><span class="sc">⌘1</span></div>
+  <div class="mi"><span>200%</span><span class="sc"></span></div><hr>
+  <div class="mi"><span>適應畫面</span><span class="sc">⌘0</span></div>
+  <div class="mi"><span>放大 / 縮小</span><span class="sc">⌘+ / ⌘−</span></div></div>`)};
+
+S.s17={t:'17 復原/重做與自動儲存狀態',n:`<b>標題列</b>：已編輯未儲存顯示「— 已編輯」與紅色關閉鈕圓點；自動儲存後變「已自動儲存 HH:MM」。<b>復原/重做</b>：<span class="kbd">⌘Z</span>/<span class="kbd">⌘⇧Z</span>，工具膠囊左側箭頭同步顯示可用狀態；每次編輯（新增/刪除/改字/拖曳/樣式）為一步。關閉未儲存文件時跳確認對話框。`,
+ h:`<div class="grid" style="grid-template-columns:1fr 1fr">
+ <div><p style="margin:0 0 8px;font-weight:600;font-size:13.5px">編輯後（未儲存）</p>
+ ${win(`<div class="body"><div class="canvas" style="min-height:380px">
+   <div class="pill"><span>↩︎ 復原</span>　<span class="dim">↪︎ 重做</span>　｜　＋子主題　＋同級　｜　匯出 ▾</div>
+   ${WIRES}${nodes('功能需求')}<div class="zoom">－ 100% ＋ ⛶</div></div></div>${sheetbar()}`,'產品規劃.xmind — 已編輯')}</div>
+ <div><p style="margin:0 0 8px;font-weight:600;font-size:13.5px">自動儲存後</p>
+ ${win(`<div class="body"><div class="canvas" style="min-height:380px">
+   <div class="pill"><span>↩︎ 復原</span>　<span>↪︎ 重做</span>　｜　＋子主題　＋同級　｜　匯出 ▾</div>
+   ${WIRES}${nodes('功能需求')}<div class="zoom">－ 100% ＋ ⛶</div></div></div>
+   <div class="sheetbar"><span class="sheet">總覽</span><span class="sheet off">技術架構</span><span>＋</span><span style="flex:1"></span><span style="color:#248a3d">✓ 已自動儲存 11:02</span></div>`,'產品規劃.xmind')}</div></div>`};
+
+S.s18={t:'18 鍵盤快捷鍵一覽',n:`<b>開啟</b>：說明選單「鍵盤快捷鍵」或 <span class="kbd">⌘/</span>，以浮動面板顯示、可搜尋。<b>原則</b>：與 XMind 習慣一致，全部可在偏好設定自訂。`,
+ h:win(`<div style="padding:24px 30px;min-height:520px">
+ <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0;font-size:17px">鍵盤快捷鍵</h3>
+ <span class="field" style="min-width:200px"><span style="color:#8e8e93">🔍 搜尋動作…</span></span></div>
+ <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 36px;margin-top:14px">
+ <table class="keys">
+ <tr><td><span class="kbd">Tab</span></td><td>新增子主題</td></tr>
+ <tr><td><span class="kbd">Enter</span></td><td>新增同級主題</td></tr>
+ <tr><td><span class="kbd">Space</span> / 雙擊</td><td>編輯節點文字</td></tr>
+ <tr><td><span class="kbd">Delete</span></td><td>刪除選取主題</td></tr>
+ <tr><td><span class="kbd">方向鍵</span></td><td>移動選取</td></tr>
+ <tr><td><span class="kbd">⌘.</span></td><td>摺疊 / 展開分支</td></tr>
+ <tr><td><span class="kbd">⌘C</span> / <span class="kbd">⌘V</span> / <span class="kbd">⌘D</span></td><td>複製 / 貼上 / 複製一份</td></tr>
+ <tr><td><span class="kbd">⌘Z</span> / <span class="kbd">⌘⇧Z</span></td><td>復原 / 重做</td></tr></table>
+ <table class="keys">
+ <tr><td><span class="kbd">⌘F</span></td><td>搜尋</td></tr>
+ <tr><td><span class="kbd">⌘+</span> / <span class="kbd">⌘−</span></td><td>放大 / 縮小</td></tr>
+ <tr><td><span class="kbd">⌘0</span> / <span class="kbd">⌘1</span></td><td>適應畫面 / 實際大小</td></tr>
+ <tr><td><span class="kbd">⌘\\</span></td><td>顯示 / 隱藏檢視器</td></tr>
+ <tr><td><span class="kbd">⌘⇧T</span></td><td>新增 Sheet</td></tr>
+ <tr><td><span class="kbd">⌘⇧N</span></td><td>備註</td></tr>
+ <tr><td><span class="kbd">⌘⇧E</span></td><td>匯出</td></tr>
+ <tr><td><span class="kbd">⌘,</span> / <span class="kbd">⌘/</span></td><td>偏好設定 / 本說明</td></tr></table>
+ </div></div>`,'MindBridge — 鍵盤快捷鍵')};
+
+// 渲染與切換
+const main=document.getElementById('main');
+main.innerHTML=Object.entries(S).map(([id,s])=>
+ `<section class="screen" id="${id}"><h2>${s.t}</h2><div class="note">${s.n}</div>${s.h}</section>`).join('');
+function show(id){
+ document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on',e.id===id));
+ document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.s===id));
+ window.scrollTo({top:0});
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.s));
+show('s1');
+</script>
+</body></html>

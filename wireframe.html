@@ -1,0 +1,126 @@
+<!DOCTYPE html><html lang="zh-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MindBridge 畫布 Wireframe 變體</title>
+<style>
+*{box-sizing:border-box}body{font-family:-apple-system,"PingFang TC",sans-serif;margin:0;background:#f2f2f4;color:#1c1c1e}
+header{padding:20px 24px 8px}h1{font-size:20px;margin:0 0 4px}p.sub{color:#6e6e73;margin:0;font-size:13px}
+.tabs{display:flex;gap:8px;padding:14px 24px;flex-wrap:wrap}
+.tabs button{border:1px solid #d1d1d6;background:#fff;border-radius:999px;padding:8px 16px;font-size:14px;cursor:pointer}
+.tabs button.on{background:#0a84ff;color:#fff;border-color:#0a84ff}
+.variant{display:none;padding:0 24px 28px}.variant.on{display:block}
+.note{background:#fff;border-radius:12px;padding:14px 18px;font-size:14px;line-height:1.7;margin-bottom:14px}
+.note b{color:#0a84ff}
+.win{background:#fff;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.14);overflow:hidden;border:1px solid #dcdce0}
+.titlebar{display:flex;align-items:center;gap:8px;background:#ececf0;padding:10px 14px;font-size:13px;color:#48484a}
+.dot{width:12px;height:12px;border-radius:50%}.r{background:#ff5f57}.y{background:#febc2e}.g{background:#28c840}
+.toolbar{display:flex;gap:6px;align-items:center;background:#f7f7fa;border-bottom:1px solid #e3e3e8;padding:8px 14px;font-size:13px;flex-wrap:wrap}
+.tool{border:1px solid #dcdce0;background:#fff;border-radius:8px;padding:5px 10px}
+.tool.sel{background:#0a84ff;color:#fff;border-color:#0a84ff}
+.spacer{flex:1}
+.body{display:flex;min-height:430px}
+.side{width:190px;background:#f7f7fa;border-right:1px solid #e3e3e8;padding:12px;font-size:13px}
+.side h4{margin:6px 0 8px;font-size:12px;color:#8e8e93;letter-spacing:.05em}
+.side .item{padding:6px 8px;border-radius:7px}.side .item.on{background:#0a84ff;color:#fff}
+.insp{width:220px;background:#f7f7fa;border-left:1px solid #e3e3e8;padding:12px;font-size:13px}
+.insp h4{margin:8px 0 8px;font-size:12px;color:#8e8e93}
+.swatches{display:flex;gap:6px}.sw{width:22px;height:22px;border-radius:6px;border:2px solid #fff;box-shadow:0 0 0 1px #d1d1d6}
+.canvas{flex:1;position:relative;background:radial-gradient(circle,#dcdce0 1px,transparent 1px);background-size:22px 22px;background-color:#fdfdfe;overflow:hidden}
+.node{position:absolute;border-radius:10px;padding:7px 14px;font-size:13px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.12);white-space:nowrap}
+.node.center{background:#0a84ff;color:#fff;font-size:15px;padding:11px 20px;border-radius:14px}
+.node.sel{outline:3px solid #ffd60a}
+svg.wires{position:absolute;inset:0;width:100%;height:100%}
+.sheetbar{display:flex;gap:4px;background:#ececf0;padding:7px 14px;font-size:13px;align-items:center}
+.sheet{background:#fff;border-radius:7px 7px 0 0;padding:5px 14px}.sheet.off{background:#dcdce0;color:#636366}
+.zoom{position:absolute;right:14px;bottom:14px;background:#fff;border:1px solid #dcdce0;border-radius:10px;padding:6px 10px;font-size:13px;box-shadow:0 2px 10px rgba(0,0,0,.1)}
+.minimap{position:absolute;right:14px;bottom:58px;width:130px;height:84px;background:rgba(255,255,255,.9);border:1px solid #dcdce0;border-radius:10px;font-size:10px;color:#8e8e93;display:flex;align-items:center;justify-content:center}
+.outline{flex:1;padding:18px 22px;font-size:14px;line-height:2;background:#fff}
+.outline .l1{font-weight:700}.outline .l2{margin-left:26px}.outline .l3{margin-left:52px;color:#48484a}
+.outline .cur{background:#fff3bf;border-radius:6px;padding:1px 8px}
+.kbd{background:#ececf0;border-radius:5px;padding:1px 6px;font-size:12px;font-family:ui-monospace,monospace}
+</style></head><body>
+<header><h1>MindBridge 畫布 Wireframe</h1><p class="sub">三種版面變體，點上方切換。範例圖為同一張心智圖（產品規劃）。選好或混搭後告訴我。</p></header>
+<div class="tabs">
+<button class="on" onclick="show(0,this)">A 經典三欄（XMind 式）</button>
+<button onclick="show(1,this)">B 極簡畫布（工具浮動）</button>
+<button onclick="show(2,this)">C 畫布＋大綱雙模式</button>
+</div>
+
+<div class="variant on">
+<div class="note"><b>A 經典三欄</b>：左側檔案/Sheet 列表、中央畫布、右側格式檢查器（樣式/顏色/結構），頂部工具列、底部 Sheet 分頁。最接近 XMind 的操作習慣，功能都看得見，學習成本低；缺點是畫布空間被兩側吃掉。</div>
+<div class="win">
+<div class="titlebar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>&nbsp;產品規劃.xmind — 已編輯</div>
+<div class="toolbar"><span class="tool">＋ 子主題 <span class="kbd">Tab</span></span><span class="tool">＋ 同級 <span class="kbd">Enter</span></span><span class="tool">關聯線</span><span class="tool">外框</span><span class="tool">概要</span><span class="tool">標籤</span><span class="spacer"></span><span class="tool">匯出</span><span class="tool sel">分享</span></div>
+<div class="body">
+<div class="side"><h4>檔案</h4><div class="item on">📄 產品規劃</div><div class="item">📄 讀書筆記</div><div class="item">📄 旅遊計畫</div><h4>SHEET</h4><div class="item on">總覽</div><div class="item">技術架構</div><div class="item">時程</div></div>
+<div class="canvas">
+<svg class="wires"><path d="M330 215 C 400 215, 400 90, 470 90" stroke="#ff453a" stroke-width="3" fill="none"/><path d="M330 215 C 400 215, 400 180, 470 180" stroke="#ff9f0a" stroke-width="3" fill="none"/><path d="M330 215 C 400 215, 400 270, 470 270" stroke="#30d158" stroke-width="3" fill="none"/><path d="M330 215 C 400 215, 400 360, 470 360" stroke="#bf5af2" stroke-width="3" fill="none"/><path d="M210 215 C 150 215, 150 140, 95 140" stroke="#64d2ff" stroke-width="3" fill="none"/><path d="M210 215 C 150 215, 150 290, 95 290" stroke="#ffd60a" stroke-width="3" fill="none"/></svg>
+<div class="node center" style="left:205px;top:193px">產品規劃</div>
+<div class="node sel" style="left:472px;top:76px;background:#ffe5e3">功能需求</div>
+<div class="node" style="left:472px;top:166px;background:#fff0db">使用者研究</div>
+<div class="node" style="left:472px;top:256px;background:#dcf5e3">技術選型</div>
+<div class="node" style="left:472px;top:346px;background:#f3e4fd">上架時程</div>
+<div class="node" style="left:8px;top:126px;background:#dff3ff">競品分析</div>
+<div class="node" style="left:8px;top:276px;background:#fff6cc">預算</div>
+<div class="zoom">－ 100% ＋ ⛶</div>
+</div>
+<div class="insp"><h4>樣式</h4><div class="swatches"><span class="sw" style="background:#ff453a"></span><span class="sw" style="background:#ff9f0a"></span><span class="sw" style="background:#30d158"></span><span class="sw" style="background:#0a84ff"></span><span class="sw" style="background:#bf5af2"></span></div><h4>形狀</h4><div>▭ 圓角矩形 ▾</div><h4>結構</h4><div>心智圖（左右）▾</div><h4>備註</h4><div style="color:#8e8e93">點此加入備註…</div><h4>標籤</h4><div>🏷 重要 🏷 待確認</div></div>
+</div>
+<div class="sheetbar"><span class="sheet">總覽</span><span class="sheet off">技術架構</span><span class="sheet off">時程</span><span>＋</span></div>
+</div></div>
+
+<div class="variant">
+<div class="note"><b>B 極簡畫布</b>：全螢幕畫布，工具收進浮動膠囊（頂部中央）與右下縮放/小地圖，格式設定用選取節點後跳出的浮動面板。畫布最大、專注編輯，現代感強；缺點是功能要找一下，進階功能藏在選單裡。</div>
+<div class="win">
+<div class="titlebar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>&nbsp;產品規劃.xmind</div>
+<div class="body">
+<div class="canvas" style="min-height:500px">
+<div style="position:absolute;top:14px;left:50%;transform:translateX(-50%);background:#fff;border:1px solid #dcdce0;border-radius:999px;padding:7px 16px;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.12);z-index:3">＋子主題　＋同級　｜　關聯　外框　標籤　｜　🎨 樣式　｜　匯出</div>
+<svg class="wires"><path d="M470 250 C 560 250, 560 110, 650 110" stroke="#ff453a" stroke-width="3" fill="none"/><path d="M470 250 C 560 250, 560 210, 650 210" stroke="#ff9f0a" stroke-width="3" fill="none"/><path d="M470 250 C 560 250, 560 310, 650 310" stroke="#30d158" stroke-width="3" fill="none"/><path d="M470 250 C 560 250, 560 410, 650 410" stroke="#bf5af2" stroke-width="3" fill="none"/><path d="M330 250 C 240 250, 240 160, 155 160" stroke="#64d2ff" stroke-width="3" fill="none"/><path d="M330 250 C 240 250, 240 340, 155 340" stroke="#ffd60a" stroke-width="3" fill="none"/></svg>
+<div class="node center" style="left:325px;top:228px">產品規劃</div>
+<div class="node sel" style="left:652px;top:96px;background:#ffe5e3">功能需求</div>
+<div class="node" style="left:652px;top:196px;background:#fff0db">使用者研究</div>
+<div class="node" style="left:652px;top:296px;background:#dcf5e3">技術選型</div>
+<div class="node" style="left:652px;top:396px;background:#f3e4fd">上架時程</div>
+<div class="node" style="left:62px;top:146px;background:#dff3ff">競品分析</div>
+<div class="node" style="left:62px;top:326px;background:#fff6cc">預算</div>
+<div style="position:absolute;left:650px;top:52px;background:#1c1c1e;color:#fff;border-radius:10px;padding:7px 12px;font-size:12px;z-index:3">🎨 顏色　Aa 字體　▭ 形狀　🏷 標籤　📝 備註</div>
+<div class="minimap">小地圖</div><div class="zoom">－ 100% ＋ ⛶</div>
+<div style="position:absolute;left:14px;bottom:14px;background:#fff;border:1px solid #dcdce0;border-radius:10px;padding:6px 12px;font-size:13px">總覽 ▾　＋ Sheet</div>
+</div></div></div></div>
+
+<div class="variant">
+<div class="note"><b>C 畫布＋大綱雙模式</b>：左半畫布、右半大綱（樹狀清單），兩邊即時同步、選取連動。寫長內容、快速輸入時用大綱，整理結構時看畫布；缺點是畫布寬度減半，大圖需要縮放。</div>
+<div class="win">
+<div class="titlebar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>&nbsp;產品規劃.xmind</div>
+<div class="toolbar"><span class="tool sel">分割檢視</span><span class="tool">只看畫布</span><span class="tool">只看大綱</span><span class="spacer"></span><span class="tool">＋ 子主題</span><span class="tool">匯出</span></div>
+<div class="body">
+<div class="canvas">
+<svg class="wires"><path d="M235 215 C 290 215, 290 100, 345 100" stroke="#ff453a" stroke-width="3" fill="none"/><path d="M235 215 C 290 215, 290 190, 345 190" stroke="#ff9f0a" stroke-width="3" fill="none"/><path d="M235 215 C 290 215, 290 280, 345 280" stroke="#30d158" stroke-width="3" fill="none"/><path d="M235 215 C 290 215, 290 370, 345 370" stroke="#bf5af2" stroke-width="3" fill="none"/><path d="M120 215 C 80 215, 80 150, 45 150" stroke="#64d2ff" stroke-width="3" fill="none"/><path d="M120 215 C 80 215, 80 290, 45 290" stroke="#ffd60a" stroke-width="3" fill="none"/></svg>
+<div class="node center" style="left:115px;top:193px">產品規劃</div>
+<div class="node sel" style="left:347px;top:86px;background:#ffe5e3">功能需求</div>
+<div class="node" style="left:347px;top:176px;background:#fff0db">使用者研究</div>
+<div class="node" style="left:347px;top:266px;background:#dcf5e3">技術選型</div>
+<div class="node" style="left:347px;top:356px;background:#f3e4fd">上架時程</div>
+<div class="node" style="left:-32px;top:136px;background:#dff3ff">競品分析</div>
+<div class="node" style="left:8px;top:276px;background:#fff6cc">預算</div>
+<div class="zoom">－ 85% ＋ ⛶</div>
+</div>
+<div class="outline">
+<div class="l1">▾ 產品規劃</div>
+<div class="l2">▸ 競品分析</div>
+<div class="l2"><span class="cur">▾ 功能需求</span></div>
+<div class="l3">• 讀取 .xmind</div>
+<div class="l3">• 畫布編輯</div>
+<div class="l3">• 匯出 PNG</div>
+<div class="l2">▸ 使用者研究</div>
+<div class="l2">▸ 技術選型</div>
+<div class="l2">▸ 上架時程</div>
+<div class="l2">▸ 預算</div>
+<div style="color:#8e8e93;font-size:12px;margin-top:10px"><span class="kbd">Tab</span> 縮排　<span class="kbd">Enter</span> 新增　<span class="kbd">⌘↑↓</span> 移動</div>
+</div>
+</div>
+<div class="sheetbar"><span class="sheet">總覽</span><span class="sheet off">技術架構</span><span>＋</span></div>
+</div></div>
+
+<script>
+function show(i,btn){document.querySelectorAll('.variant').forEach((v,j)=>v.classList.toggle('on',i===j));document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('on'));btn.classList.add('on')}
+</script></body></html>

@@ -1,0 +1,86 @@
+# MindBridge — XcodeGen project spec.
+# Generate with:  xcodegen generate   (run inside MindBridgeApp/)
+# TODO-VERIFY: bundle id / team / signing are placeholders for local builds.
+name: MindBridge
+options:
+  bundleIdPrefix: com.mindbridge
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+
+packages:
+  MindBridgeCore:
+    path: ../MindBridgeCore
+
+targets:
+  MindBridge:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: MindBridge
+        excludes:
+          - "**/.DS_Store"
+    dependencies:
+      - package: MindBridgeCore
+        product: MindBridgeCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mindbridge.app
+        PRODUCT_NAME: MindBridge
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        ENABLE_HARDENED_RUNTIME: YES
+        # TODO-VERIFY: add CODE_SIGN_ENTITLEMENTS (App Sandbox +
+        # user-selected files) before distributing / Mac App Store.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: MindBridge/Info.plist
+      properties:
+        CFBundleDisplayName: MindBridge
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSPrincipalClass: NSApplication
+        NSSupportsAutomaticTermination: true
+        NSSupportsSuddenTermination: true
+        # Document type: .xmind workbook (XMind-compatible).
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: XMind Workbook
+            CFBundleTypeRole: Editor
+            # Alternate: don't steal the default handler from XMind itself.
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - org.xmind.workbook
+            CFBundleTypeExtensions:
+              - xmind
+            CFBundleTypeIconFile: ""
+        # org.xmind.workbook is owned by XMind, so it is *imported*, not exported.
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: org.xmind.workbook
+            UTTypeDescription: XMind Workbook
+            UTTypeConformsTo:
+              - public.data
+              - public.zip-archive
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - xmind
+              public.mime-type:
+                - application/vnd.xmind.workbook
+        # Exported types MindBridge itself owns (export targets / templates).
+        # TODO-VERIFY: align identifiers with Panels/ExportView output formats.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.mindbridge.template
+            UTTypeDescription: MindBridge Template
+            UTTypeConformsTo:
+              - org.xmind.workbook
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - mbtemplate
+              public.mime-type:
+                - application/vnd.mindbridge.template
+        # Formats the export panel can produce; declared so Finder/Launch
+        # Services know the app handles them as export destinations.
+        LSSupportsOpeningDocumentsInPlace: true
