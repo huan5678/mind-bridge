@@ -36,6 +36,16 @@ swift test
 
 新增或刪除 app 的原始碼檔案後要重跑 `xcodegen generate`。
 
+## 發版
+
+先更新 `MindBridgeApp/project.yml` 的 `MARKETING_VERSION` 與 `CURRENT_PROJECT_VERSION` 並 commit，再執行：
+
+```bash
+scripts/release.sh
+```
+
+腳本會跑測試、建置、簽章、公證，並在 `dist/<版本>/` 產生兩種晶片的 DMG，最後印出建立 GitHub release 的指令。憑證等事前準備寫在腳本開頭。
+
 ## 目前狀態
 
 畫布、大綱、甘特圖三種檢視；九種結構與方向變體；配色與風格；關聯線、外框、概要、標註；標籤、標記、貼圖、圖片、附件；任務；簡報、專注、腦力激盪；裝置端 AI；13 種匯出、7 種匯入格式。

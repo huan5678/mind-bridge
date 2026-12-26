@@ -5,3 +5,4 @@ DerivedData/
 .DS_Store
 # xcodegen 依 project.yml 產生
 MindBridgeApp/MindBridge/Info.plist
+dist/
