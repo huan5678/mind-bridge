@@ -80,18 +80,10 @@ struct CoreTextMeasurer: TopicMeasuring {
 
     /// The title, numbering included, in stretches of one look.
     static func titleParts(_ topic: Topic, _ style: ResolvedStyle) -> [(text: String, style: ResolvedStyle)] {
-        func cased(_ text: String) -> String {
-            switch style.textTransform {
-            case "uppercase": text.uppercased()
-            case "lowercase": text.lowercased()
-            case "capitalize": text.capitalized
-            default: text
-            }
-        }
         let number = style.number.map { [("\($0). ", style)] } ?? []
         let runs = topic.titleRuns
-        guard runs.isEmpty else { return number + runs.map { (cased($0.text), style.applying($0)) } }
-        return [((number.first?.0 ?? "") + (topic.title.isEmpty ? " " : cased(topic.title)), style)]
+        guard runs.isEmpty else { return number + runs.map { ($0.text.transformed(style.textTransform), style.applying($0)) } }
+        return [((number.first?.0 ?? "") + (topic.title.isEmpty ? " " : topic.title.transformed(style.textTransform)), style)]
     }
 
     func measure(_ topic: Topic) -> LayoutSize {
@@ -104,7 +96,8 @@ struct CoreTextMeasurer: TopicMeasuring {
         let markers = Self.visibleMarkers(topic).count
         let besideTitle = Double(icons) * 16 + Double(markers) * (style.fontSize + 5)
 
-        var maxTextWidth = 300 * max(1, style.fontSize / 14)
+        // Xmind breaks lines there whatever the size of the letters.
+        var maxTextWidth = imageBeside ? 300 : max(300, image?.width ?? 0)
         if let custom {
             // The square that fits into a circle.
             let inside = style.shape == .circle ? custom * 0.71 : custom - padding.x * 2

@@ -299,7 +299,7 @@ public enum HexColor {
         return String(format: "#%02X%02X%02X", channel(r), channel(g), channel(b))
     }
 
-    static func lightened(_ hex: String, towardsWhite factor: Double) -> String? {
+    public static func lightened(_ hex: String, towardsWhite factor: Double) -> String? {
         guard let (r, g, b) = components(hex) else { return nil }
         let f = min(1, max(0, factor))
         return string(r: r + (1 - r) * f, g: g + (1 - g) * f, b: b + (1 - b) * f)

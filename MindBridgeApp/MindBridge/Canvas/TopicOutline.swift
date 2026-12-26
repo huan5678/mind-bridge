@@ -11,7 +11,7 @@ struct TopicOutline: Shape {
 
     func path(in rect: CGRect) -> Path {
         let path = outline(in: rect)
-        return isHandDrawn ? path.handDrawn(seed: seed, amplitude: 1.4) : path
+        return isHandDrawn ? path.handDrawn(seed: seed, amplitude: radius * 0.17) : path
     }
 
     private func outline(in r: CGRect) -> Path {
@@ -29,7 +29,7 @@ struct TopicOutline: Shape {
         case .rect, .none, .underline, .doubleUnderline: return Path(r)
         // Of one or two lines a capsule; round ends on a tall topic would
         // cut into what it holds.
-        case .capsule: return Path(roundedRect: r, cornerRadius: min(r.height / 2, radius * 3))
+        case .capsule: return Path(roundedRect: r, cornerRadius: min(r.height / 2, radius * 5))
         case .ellipse, .circle: return Path(ellipseIn: r)
         case .diamond: return polygon([(0.5, 0), (1, 0.5), (0.5, 1), (0, 0.5)])
         case .hexagon:
@@ -148,41 +148,31 @@ extension CGFloat {
 }
 
 extension Path {
-    /// Redraw the path with a slight, repeatable wobble.
+    /// Redraw the path with a slight, repeatable wobble: slow waves along
+    /// the line, so that it stays smooth and keeps its corners.
     func handDrawn(seed: Int, amplitude: CGFloat) -> Path {
-        var state = UInt64(bitPattern: Int64(seed)) &* 0x9E37_79B9_7F4A_7C15 | 1
-        func noise() -> CGFloat {
-            state ^= state << 13; state ^= state >> 7; state ^= state << 17
-            return (CGFloat(state % 1000) / 500 - 1) * amplitude
+        let phase = CGFloat(seed % 628) / 100, wave = max(amplitude, 0.1) * 14
+        var result = Path(), travelled: CGFloat = 0, last: CGPoint?
+        func add(_ point: CGPoint) {
+            let gap = last.map { hypot($0.x - point.x, $0.y - point.y) } ?? .infinity
+            guard gap > 0.01 else { return }
+            if gap.isFinite { travelled += gap }
+            let turn = travelled / wave + phase
+            let shifted = CGPoint(x: point.x + (sin(turn) + sin(turn * 2.3 + 1) * 0.5) * amplitude * 0.6,
+                                  y: point.y + (cos(turn * 1.2) + sin(turn * 2.7) * 0.5) * amplitude * 0.6)
+            // Dashing leaves hair-wide gaps; a real one starts a new line.
+            if gap > wave { result.move(to: shifted) } else { result.addLine(to: shifted) }
+            last = point
         }
-        var result = Path()
-        // Dashing cuts the outline into pieces of even length.
-        var points: [CGPoint] = []
-        func flush() {
-            guard points.count > 1 else { points = []; return }
-            result.move(to: points[0])
-            for index in 1..<points.count {
-                let previous = points[index - 1], point = points[index]
-                let middle = CGPoint(x: (previous.x + point.x) / 2 + noise(),
-                                     y: (previous.y + point.y) / 2 + noise())
-                result.addQuadCurve(to: point, control: middle)
-            }
-            points = []
-        }
-        cgPath.copy(dashingWithPhase: 0, lengths: [16, 0.01]).applyWithBlock { element in
+        cgPath.copy(dashingWithPhase: 0, lengths: [max(wave / 5, 2), 0.01]).applyWithBlock { element in
             let element = element.pointee
             switch element.type {
-            case .moveToPoint:
-                let point = element.points[0]
-                if let last = points.last, hypot(last.x - point.x, last.y - point.y) > 1 { flush() }
-                points.append(point)
-            case .addLineToPoint: points.append(element.points[0])
-            case .addQuadCurveToPoint: points.append(element.points[1])
-            case .addCurveToPoint: points.append(element.points[2])
+            case .moveToPoint, .addLineToPoint: add(element.points[0])
+            case .addQuadCurveToPoint: add(element.points[1])
+            case .addCurveToPoint: add(element.points[2])
             default: break
             }
         }
-        flush()
         return result
     }
 

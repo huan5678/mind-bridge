@@ -32,10 +32,6 @@ enum ZenBackground: String, CaseIterable, Identifiable {
         case .eyeCare: return "#F1EBD9"
         }
     }
-
-    fileprivate var appearance: NSAppearance? {
-        self == .map ? nil : NSAppearance(named: self == .dark ? .darkAqua : .aqua)
-    }
 }
 
 /// One stay in ZEN mode: what the pill counts, and the focus timer.
@@ -69,7 +65,6 @@ enum ZenModeController {
         let session: ZenSession
         weak var window: NSWindow?
         var enteredFullScreen = false
-        var previousAppearance: NSAppearance?
         var observer: NSObjectProtocol?
         init(session: ZenSession) { self.session = session }
         deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
@@ -89,8 +84,6 @@ enum ZenModeController {
         entries.setObject(entry, forKey: state)
         state.isZen = true
         guard let window else { return }
-        entry.previousAppearance = window.appearance
-        window.appearance = ZenBackground.stored.appearance
         if !window.styleMask.contains(.fullScreen) {
             entry.enteredFullScreen = true
             window.toggleFullScreen(nil)
@@ -117,7 +110,6 @@ enum ZenModeController {
         if let observer = entry.observer { NotificationCenter.default.removeObserver(observer) }
         entry.observer = nil
         guard let window = entry.window else { return }
-        window.appearance = entry.previousAppearance
         // A window that was in full screen before stays there.
         if entry.enteredFullScreen, !windowIsLeaving, window.styleMask.contains(.fullScreen) {
             window.toggleFullScreen(nil)
@@ -132,7 +124,8 @@ enum ZenModeController {
     }
 
     fileprivate static func apply(_ background: ZenBackground, to state: DocumentState) {
-        entries.object(forKey: state)?.window?.appearance = background.appearance
+        // The window's light or dark look follows it.
+        state.objectWillChange.send()
     }
 }
 

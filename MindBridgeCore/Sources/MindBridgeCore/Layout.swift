@@ -70,6 +70,8 @@ public struct Connector: Equatable, Sendable {
     public var control2: LayoutPoint
     public var end: LayoutPoint
     public var kind: ConnectorKind = .bezier
+    /// Of the corners of an `.elbow` or `.brace`.
+    var cornerRadius = 8.0
 
     public init(fromId: String, toId: String, start: LayoutPoint, control1: LayoutPoint,
                 control2: LayoutPoint, end: LayoutPoint, kind: ConnectorKind = .bezier) {
@@ -114,7 +116,7 @@ public struct Connector: Equatable, Sendable {
                 let corner = points[index]
                 let before = points[index - 1], after = points[index + 1]
                 // Two corners share the segment between them.
-                let radius = min(8, corner.distance(to: before) / (index == 1 ? 1 : 2),
+                let radius = min(cornerRadius, corner.distance(to: before) / (index == 1 ? 1 : 2),
                                  corner.distance(to: after) / (index == points.count - 2 ? 1 : 2))
                 elements.append(.line(corner.moved(radius, towards: before)))
                 elements.append(.curve(corner.moved(radius, towards: after),
@@ -137,6 +139,7 @@ public struct Connector: Equatable, Sendable {
             copy.control1.y = start.y + (end.y - start.y) * 0.2
             copy.control2.y = start.y + (end.y - start.y) * 0.65
             copy.kind = shape == .fold || shape == .straight ? .sharpElbow : .elbow
+            copy.cornerRadius = 24
         }
         return copy
     }
@@ -172,6 +175,7 @@ public struct Connector: Equatable, Sendable {
             copy.control1 = knee
             copy.control2 = knee
             copy.kind = shape == .fold ? .sharpElbow : .elbow
+            copy.cornerRadius = 24
         case .bight where kind == .central: break
         case .bight:
             copy.control1 = LayoutPoint(x: start.x + (end.x - start.x) * 0.15, y: end.y)
@@ -483,8 +487,8 @@ public struct LayoutEngine: Sendable {
     // MARK: Boundaries, summaries, callouts
 
     private static let boundaryInset = 14.0
-    /// Room inside a boundary for the tab with its title.
-    private static let boundaryTitleHeight = 20.0
+    /// Room above a boundary for the tab with its title.
+    public static let boundaryTitleHeight = 26.0
 
     /// Lay out the children one by one, with room in their bounds for the
     /// parent's boundaries and summaries around them.
@@ -567,6 +571,7 @@ public struct LayoutEngine: Sendable {
             // Cells touch: around them there is no room for anything.
             let isTable = structure == .treeTable || structure == .matrix
             let inset = isTable ? 0 : Self.boundaryInset - 2
+            // The title stands on the upper edge, in the room above it.
             let titleHeight = isTable || boundary.title.isEmpty ? 0 : Self.boundaryTitleHeight
             placed.boundaries.append(BoundaryFrame(
                 ownerId: topic.id, boundaryId: boundary.id,
@@ -1135,6 +1140,7 @@ public struct LayoutEngine: Sendable {
             }
             return (child, nil, cells)
         }
+        if hasHeader, let widest = columnWidths.max() { columnWidths = columnWidths.map { _ in widest } }
         let used = labelWidth + columnWidths.reduce(0, +)
         fullWidth = max(fullWidth, used)
         // Spare width goes to the last column.
@@ -1176,7 +1182,14 @@ public struct LayoutEngine: Sendable {
             for (cell, width) in zip(row.cells, columnWidths) {
                 placed.boxes.append(rect(x, y, width, height))
                 placed.add(cell, dx: x + padding - cell.bounds.minX,
-                           dy: y + height / 2 - cell.bounds.center.y)
+                           dy: hasHeader ? y + padding - cell.bounds.minY
+                               : y + height / 2 - cell.bounds.center.y)
+                if hasHeader {
+                    for kid in visibleChildren(row.child) where visibleChildren(kid).isEmpty && kid.callouts.isEmpty {
+                        guard cell.frames[kid.id] != nil else { continue }
+                        placed.frames[kid.id]?.size.width = width - padding * 2
+                    }
+                }
                 x += width
             }
             y += height

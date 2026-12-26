@@ -44,6 +44,18 @@ public struct ResolvedStyle: Equatable, Sendable {
     public init() {}
 }
 
+extension String {
+    /// As the style property fo:text-transform asks.
+    public func transformed(_ style: String?) -> String {
+        switch style {
+        case "uppercase": return uppercased()
+        case "lowercase": return lowercased()
+        case "capitalize": return capitalized
+        default: return self
+        }
+    }
+}
+
 public struct LineStyle: Equatable, Sendable {
     public enum Shape: String, CaseIterable, Sendable {
         case curve, straight, elbow, roundedElbow, fold, roundedfold, bight, none
@@ -282,7 +294,7 @@ public struct SheetStyles: Equatable, Sendable {
             let decoration = value("fo:text-decoration")?.stringValue ?? ""
             style.isUnderlined = decoration.contains("underline")
             style.isStruckThrough = decoration.contains("line-through")
-            style.alignment = value("fo:text-align")?.stringValue ?? (depth == 0 || style.isInTable ? "center" : "left")
+            style.alignment = value("fo:text-align")?.stringValue ?? (depth == 0 ? "center" : "left")
             style.textTransform = value("fo:text-transform")?.stringValue
             if let color = Self.color(value("fo:color")) {
                 style.textColor = color
@@ -540,6 +552,8 @@ public struct MarkStyle: Equatable, Sendable {
     public var color: String?
     public var fill: String?
     public var textColor: String?
+    public var fontSize: Double?
+    public var textTransform: String?
     public var width: Double
     public var pattern: LineStyle.Pattern
     public var isHandDrawn: Bool
@@ -566,6 +580,8 @@ public struct MarkStyle: Equatable, Sendable {
         self.color = color("line-color")
         fill = color("svg:fill")
         textColor = color("fo:color")
+        fontSize = SheetStyles.number(text("fo:font-size").map(JSONValue.string))
+        textTransform = text("fo:text-transform")
         width = text("line-width").flatMap {
             Double($0.replacingOccurrences(of: "pt", with: ""))
         } ?? 2

@@ -592,13 +592,13 @@ struct RelationshipPanel: View {
                 Button("對調方向") {
                     state.updateRelationship(id: id, "對調關聯線方向") {
                         swap(&$0.end1Id, &$0.end2Id)
-                        $0.rawFields["controlPoints"] = nil
+                        $0.straighten()
                     }
                 }
                 Button("恢復弧度") {
-                    state.updateRelationship(id: id) { $0.rawFields["controlPoints"] = nil }
+                    state.updateRelationship(id: id) { $0.straighten() }
                 }
-                .disabled(relationship.rawFields["controlPoints"] == nil)
+                .disabled(!relationship.isBent)
                 Spacer()
                 Button("刪除", role: .destructive) { state.deleteSelected() }
             }

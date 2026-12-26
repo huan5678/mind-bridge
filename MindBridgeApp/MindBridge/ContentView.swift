@@ -20,7 +20,7 @@ struct ContentView: View {
     let document: MindBridgeDocument
     @StateObject private var state: DocumentState
     @Environment(\.undoManager) private var undoManager
-    @Environment(\.colorScheme) private var colorScheme
+    @State private var appIsDark = NSApp.effectiveAppearance.isDark
 
     @State private var sheet: DocumentSheet?
     @State private var width: CGFloat = 1200
@@ -42,9 +42,15 @@ struct ContentView: View {
             if !state.isZen { SheetBar(state: state) }
         }
         .frame(minWidth: 900, minHeight: 540)
-        // A dark map in a white frame glares; the window goes along.
-        .background(WindowAppearance(isDark: isDarkMap, isActive: !state.isZen))
+        // A dark map in a white frame glares; the window goes along. It
+        // always gets a definite scheme, as nil does not undo an earlier one,
+        // and through SwiftUI, which undoes what is set on the window itself.
+        .preferredColorScheme(scheme)
         .environment(\.colorScheme, scheme)
+        .onReceive(NSApp.publisher(for: \.effectiveAppearance)) { appIsDark = $0.isDark }
+        .toolbarBackground(Color(hex: state.sheet.themeBackgroundColor) ?? Color(nsColor: .windowBackgroundColor), for: .windowToolbar)
+        .toolbarBackground(state.sheet.themeBackgroundColor == nil ? .automatic : .visible, for: .windowToolbar)
+        .toolbarColorScheme(scheme, for: .windowToolbar)
         .focusedSceneObject(state)
         .onChange(of: state.viewMode) { _, mode in
             // Lines and boundaries only exist on the map.
@@ -77,12 +83,10 @@ struct ContentView: View {
 
     private var isDarkMap: Bool { SheetStyles.isDark(state.shownSheet) }
 
-    /// Not simply inherited: after the window's own appearance is taken
-    /// back, SwiftUI keeps the old one until something else changes.
     private var scheme: ColorScheme {
         if isDarkMap { return .dark }
-        if state.isZen { return colorScheme }
-        return NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
+        if state.isZen, ZenBackground.stored != .map { return .light }
+        return appIsDark ? .dark : .light
     }
 
     private var mainArea: some View {
@@ -181,28 +185,8 @@ struct ContentView: View {
     }
 }
 
-/// `preferredColorScheme(nil)` does not undo an earlier `.dark`, so this
-/// sets the window itself. ZEN mode sets its own.
-private struct WindowAppearance: NSViewRepresentable {
-    let isDark: Bool
-    let isActive: Bool
-
-    final class Probe: NSView {
-        var apply: ((NSWindow) -> Void)?
-        override func viewDidMoveToWindow() { if let window { apply?(window) } }
-    }
-
-    func makeNSView(context: Context) -> Probe { Probe() }
-
-    func updateNSView(_ view: Probe, context: Context) {
-        let (isDark, isActive) = (isDark, isActive)
-        view.apply = { window in
-            guard isActive, (window.appearance?.name == .darkAqua) != isDark else { return }
-            window.appearance = isDark ? NSAppearance(named: .darkAqua) : nil
-        }
-        // Not during a view update: SwiftUI would miss the change.
-        DispatchQueue.main.async { if let window = view.window { view.apply?(window) } }
-    }
+private extension NSAppearance {
+    var isDark: Bool { bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
 }
 
 /// Open a workbook as a new untitled document. SwiftUI has no way to give

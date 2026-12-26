@@ -239,7 +239,7 @@ struct StructurePicker: View {
                 StructurePicture(type: type)
             }
             if current.variants.count > 1 {
-                Picker("方向", selection: Binding(
+                let picker = Picker("方向", selection: Binding(
                     get: {
                         current.variants.first { $0.structureClass == target.structureClass }?
                             .structureClass ?? (opensLeft(target, current) ? current.variants[1].structureClass
@@ -248,8 +248,12 @@ struct StructurePicker: View {
                     set: { state.setStructure(topicId: target.id, structureClass: $0) })) {
                     ForEach(current.variants, id: \.structureClass) { Text($0.name).tag($0.structureClass) }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                // More would make the inspector wider than it is.
+                if current.variants.count > 3 {
+                    picker.pickerStyle(.menu)
+                } else {
+                    picker.pickerStyle(.segmented).labelsHidden()
+                }
             }
         }
     }

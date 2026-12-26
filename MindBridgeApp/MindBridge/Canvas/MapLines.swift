@@ -105,6 +105,10 @@ struct MapLines: View {
             let center = place(connector.end), radius = max(4, parent.line.width * 1.6) * scale
             context.fill(Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius,
                                                 width: radius * 2, height: radius * 2)), with: .color(tint))
+            let points = path.sampled(every: 3)
+            if let arrow = parent.line.arrow, points.count > 3 {
+                drawArrow(arrow, at: points[0], from: points[3], size: (5 + parent.line.width * 1.5) * scale, tint, context)
+            }
         } else if let arrow = parent.line.arrow, !isShared, parent.line.shape != .none {
             let points = path.sampled(every: 3)
             guard points.count > 3 else { return }
@@ -152,16 +156,20 @@ struct MapLines: View {
     // MARK: Tables
 
     private func drawTable(in context: GraphicsContext) {
-        let line = GraphicsContext.Shading.color(.secondary.opacity(0.55))
+        // The title cell sets the look of the lines and the header.
+        let title = layout.cellTopicIds.map { styles[$0] }.min { $0.depth < $1.depth }
+        let line = GraphicsContext.Shading.color(Color(hex: title?.gridColor) ?? .secondary.opacity(0.55))
         for box in layout.tableBoxes {
             context.stroke(Path(rect(box)), with: line, lineWidth: scale)
         }
         for header in layout.tableHeaders {
             let area = rect(header.frame)
-            context.fill(Path(area), with: .color(.secondary.opacity(0.14)))
+            let fill = title?.fill.flatMap { HexColor.lightened($0, towardsWhite: 0.1) }
+            context.fill(Path(area), with: .color(Color(hex: fill) ?? .secondary.opacity(0.14)))
             context.stroke(Path(area), with: line, lineWidth: scale)
             context.draw(Text(header.title).font(.system(size: 12 * scale, weight: .semibold))
-                .foregroundColor(textColor), at: CGPoint(x: area.midX, y: area.midY))
+                .foregroundColor(fill.flatMap { Color(hex: HexColor.contrastingTextColor(forFill: $0)) } ?? textColor),
+                         at: CGPoint(x: area.midX, y: area.midY))
         }
     }
 
@@ -176,7 +184,12 @@ struct MapLines: View {
             .first(where: { $0.id == frame.boundaryId }) else { return }
         let style = sheet.style(of: boundary)
         let tint = Color(hex: style.color) ?? color(styles[frame.ownerId].branchColor)
-        let area = rect(frame.frame)
+        // Beside a table, whose cells would cover it.
+        let isTable = layout.cellTopicIds.contains(frame.ownerId)
+        let titleHeight = boundary.title.isEmpty || isTable ? 0 : LayoutEngine.boundaryTitleHeight * scale
+        var area = rect(frame.frame)
+        area.origin.y += titleHeight
+        area.size.height -= titleHeight
         var path = Self.boundaryPath(style.shape, in: area, scale: scale)
         if style.isHandDrawn {
             path = path.handDrawn(seed: boundary.id.stableSeed, amplitude: 1.5 * scale)
@@ -188,20 +201,19 @@ struct MapLines: View {
                            lineWidth: 1.5)
         }
         if !boundary.title.isEmpty {
-            // A tab in the corner; the layout leaves room for it.
+            // A tab on the upper edge.
             let ink = style.color ?? styles[frame.ownerId].branchColor
-            let text = context.resolve(Text(boundary.title)
-                .font(.system(size: 11 * scale, weight: .semibold))
-                .foregroundColor(Color(hex: HexColor.contrastingTextColor(forFill: ink)) ?? .white))
-            let size = text.measure(in: CGSize(width: max(area.width - 16 * scale, 1), height: 100))
-            // Beside a table, whose cells would cover it.
-            let isTable = layout.cellTopicIds.contains(frame.ownerId)
-            let tab = CGRect(x: isTable ? area.maxX : area.minX, y: area.minY,
-                             width: size.width + 16 * scale, height: 19 * scale)
-            let corner = style.shape == "rect" ? 0 : 9 * scale
+            let text = context.resolve(Text(boundary.title.transformed(style.textTransform))
+                .font(.system(size: min(max(style.fontSize ?? 12, 9), 14) * scale, weight: .semibold))
+                .foregroundColor(Color(hex: style.textColor ?? HexColor.contrastingTextColor(forFill: ink)) ?? .white))
+            let size = text.measure(in: CGSize(width: max(area.width - 40 * scale, 1), height: 100))
+            let height = isTable ? 19 * scale : titleHeight
+            let tab = CGRect(x: isTable ? area.maxX : area.minX + 14 * scale, y: isTable ? area.minY : area.minY - height,
+                             width: size.width + 16 * scale, height: height)
+            let corner = style.shape == "rect" ? 0 : 5 * scale
             context.fill(Path(roundedRect: tab, cornerRadii: isTable
                 ? RectangleCornerRadii(bottomTrailing: corner, topTrailing: corner)
-                : RectangleCornerRadii(topLeading: corner * 4 / 3, bottomTrailing: corner)),
+                : RectangleCornerRadii(topLeading: corner, topTrailing: corner)),
                          with: .color(tint))
             context.draw(text, in: CGRect(x: tab.minX + 8 * scale, y: tab.midY - size.height / 2,
                                           width: size.width, height: size.height))
@@ -368,6 +380,16 @@ struct RelationshipGeometry {
         }
         guard let from = frame(relationship.end1Id), let to = frame(relationship.end2Id),
               from != to else { return nil }
+        let isStraight = sheet.style(of: relationship).shape == "straight"
+        /// Where the line touches a topic: where the file says, or on the
+        /// way to what it goes to.
+        func touch(_ index: String, _ topic: LayoutRect, _ other: LayoutRect, _ control: LayoutPoint) -> LayoutPoint {
+            if let point = relationship.rawFields["lineEndPoints"]?[index], let x = point["x"]?.numberValue,
+               let y = point["y"]?.numberValue, x != 0 || y != 0 {
+                return Self.edge(of: topic, towards: LayoutPoint(x: topic.center.x + x, y: topic.center.y + y))
+            }
+            return Self.edge(of: topic, towards: isStraight ? other.center : control)
+        }
         let a = from.center, b = to.center
         let distance = max(((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).squareRoot(), 1)
         let points = relationship.rawFields["controlPoints"]
@@ -391,8 +413,8 @@ struct RelationshipGeometry {
         }
         control1 = control("0", from: a, share: 0.25)
         control2 = control("1", from: b, share: 0.75)
-        start = Self.edge(of: from, towards: control1)
-        end = Self.edge(of: to, towards: control2)
+        start = touch("0", from, to, control1)
+        end = touch("1", to, from, control2)
         // As long as nobody has bent it, the line goes around other
         // topics, or it would come out behind them in pieces.
         guard points == nil, sheet.style(of: relationship).shape == "curved" else { return }
@@ -455,5 +477,15 @@ struct RelationshipGeometry {
                 path.addCurve(to: place(end), control1: place(control1), control2: place(control2))
             }
         }
+    }
+}
+
+extension Relationship {
+    /// Someone has given the line its curve or its ends.
+    var isBent: Bool { rawFields["controlPoints"] != nil || rawFields["lineEndPoints"] != nil }
+
+    mutating func straighten() {
+        rawFields["controlPoints"] = nil
+        rawFields["lineEndPoints"] = nil
     }
 }

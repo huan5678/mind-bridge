@@ -575,6 +575,10 @@ struct CanvasView: View {
                             points[index] = .object(["x": .number(point.x - center.x),
                                                      "y": .number(point.y - center.y)])
                             relationship.rawFields["controlPoints"] = .object(points)
+                            // The end follows the curve again.
+                            var ends = relationship.rawFields["lineEndPoints"]?.objectValue ?? [:]
+                            ends[index] = nil
+                            relationship.rawFields["lineEndPoints"] = ends.isEmpty ? nil : .object(ends)
                         }
                     })
                 .accessibilityLabel("關聯線彎曲控制點")
@@ -604,7 +608,7 @@ struct CanvasView: View {
                         var changed = relationship
                         changed[keyPath: end] = target
                         guard changed.end1Id != changed.end2Id else { return }
-                        if changed != relationship { changed.rawFields["controlPoints"] = nil }
+                        if changed != relationship { changed.straighten() }
                         relationship = changed
                     }
                 })
