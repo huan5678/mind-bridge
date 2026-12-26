@@ -7,6 +7,7 @@ options:
   deploymentTarget:
     macOS: "14.0"
   createIntermediateGroups: true
+  developmentLanguage: zh-Hant
 
 packages:
   MindBridgeCore:
@@ -40,6 +41,9 @@ targets:
       path: MindBridge/Info.plist
       properties:
         CFBundleDisplayName: MindBridge
+        # Makes the system's own menus and panels Traditional Chinese too.
+        CFBundleDevelopmentRegion: zh-Hant
+        CFBundleLocalizations: [zh-Hant]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
