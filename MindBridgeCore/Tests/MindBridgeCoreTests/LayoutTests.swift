@@ -54,6 +54,18 @@ final class LayoutTests: XCTestCase {
         assertNoOverlaps(result)
     }
 
+    func testMindMapRunsClockwiseFromTopRight() {
+        let children = (0..<4).map { branch("分支\($0)", children: 2) }
+        let result = engine.layout(
+            sheet: Sheet(title: "S", rootTopic: Topic(title: "中心", children: children)),
+            measurer: measurer)
+        let centers = children.map { result.frames[$0.id]!.center }
+        XCTAssertTrue(centers[0].x > 0 && centers[0].y < 0) // top right
+        XCTAssertTrue(centers[1].x > 0 && centers[1].y > 0) // bottom right
+        XCTAssertTrue(centers[2].x < 0 && centers[2].y > 0) // bottom left
+        XCTAssertTrue(centers[3].x < 0 && centers[3].y < 0) // top left
+    }
+
     func testLogicGrowsRightward() {
         var root = Topic(title: "根", children: [branch("A", children: 2),
                                                  branch("B", children: 2)])
@@ -123,8 +135,8 @@ final class LayoutTests: XCTestCase {
             data: Fixtures.sampleData("sample-modern.xmind"))
         let result = engine.layout(sheet: workbook.sheets[0], measurer: measurer)
         let freeFrame = result.frames["t-free"]!
-        XCTAssertEqual(freeFrame.origin.x, 420, accuracy: 0.001)
-        XCTAssertEqual(freeFrame.origin.y, -180, accuracy: 0.001)
+        XCTAssertEqual(freeFrame.center.x, 420, accuracy: 0.001)
+        XCTAssertEqual(freeFrame.center.y, -180, accuracy: 0.001)
         XCTAssertNotNil(result.frames["t-free-1"])
         // Collapsed 技術選型 children hidden.
         XCTAssertNil(result.frames["t-tech-1"])
@@ -139,8 +151,15 @@ final class LayoutTests: XCTestCase {
         for connector in result.connectors {
             let parent = result.frames[connector.fromId]!
             let child = result.frames[connector.toId]!
-            XCTAssertTrue(connector.start.x == parent.minX || connector.start.x == parent.maxX
-                          || connector.start.x == parent.center.x)
+            if connector.kind == .central {
+                // Hidden behind the topic up to its edge.
+                XCTAssertGreaterThan(connector.start.x, parent.minX)
+                XCTAssertLessThan(connector.start.x, parent.maxX)
+                XCTAssertEqual(connector.start.y, parent.center.y)
+            } else {
+                XCTAssertTrue(connector.start.x == parent.minX || connector.start.x == parent.maxX
+                              || connector.start.x == parent.center.x)
+            }
             XCTAssertTrue(connector.end.x == child.minX || connector.end.x == child.maxX
                           || connector.end.x == child.center.x)
         }

@@ -1,111 +1,141 @@
-// SearchBarView.swift — ⌘F 搜尋列（浮在畫布右上，不遮工具膠囊）
-//
-// 綁定 DocumentState.searchQuery / searchHitIds / currentHitIndex，
-// 命中高亮、自動平移置中、摺疊分支自動展開由 DocumentState.performSearch
-// 與畫布層負責；本檔只負責輸入與上下一個 / 關閉操作。
-//
-// 呈現方式假設：父層以 overlay / popover / sheet 呈現本 View。
-// 關閉按鈕會清空查詢並呼叫 @Environment(\.dismiss)；若父層用 overlay
-// 自行控制顯示，請同時監聽 searchQuery 變空或改由父層攔截 Esc。
-// TODO-VERIFY: 父層的搜尋列顯示/隱藏機制（DocumentState 合約未含旗標）。
-
-import SwiftUI
 import MindBridgeCore
+import SwiftUI
 
+/// 搜尋（⌘F）and 取代（⌥⌘F）: text search with stepping, and a filter by
+/// labels and markers.
 struct SearchBarView: View {
     @ObservedObject var state: DocumentState
-    @Environment(\.dismiss) private var dismiss
-    @FocusState private var isFocused: Bool
+    let onClose: () -> Void
+    @State private var replacement = ""
+    @FocusState private var focus: Field?
 
-    private var hitCount: Int { state.searchHitIds.count }
-
-    private var currentHitTitle: String? {
-        guard state.searchHitIds.indices.contains(state.currentHitIndex) else { return nil }
-        return state.topic(state.searchHitIds[state.currentHitIndex])?.title
-    }
+    private enum Field { case query, replacement }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-
-                TextField("搜尋主題、備註、標籤…", text: Binding(
-                    get: { state.searchQuery },
-                    set: { newValue in
-                        state.searchQuery = newValue
-                        state.performSearch()
-                    }
-                ))
-                .textFieldStyle(.plain)
-                .focused($isFocused)
-                .onSubmit { state.nextHit() }
-
-                Text(hitLabel)
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .frame(minWidth: 44, alignment: .trailing)
-
-                Button {
-                    state.previousHit()
-                } label: {
-                    Image(systemName: "chevron.up")
-                }
-                .buttonStyle(.borderless)
-                .disabled(hitCount == 0)
-                .keyboardShortcut("g", modifiers: [.command, .shift])
-                .help("上一個（⇧⌘G）")
-
-                Button {
-                    state.nextHit()
-                } label: {
-                    Image(systemName: "chevron.down")
-                }
-                .buttonStyle(.borderless)
-                .disabled(hitCount == 0)
-                .keyboardShortcut("g", modifiers: .command)
-                .help("下一個（⌘G / Enter）")
-
-                Button {
-                    close()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.borderless)
-                .keyboardShortcut(.cancelAction)
-                .help("關閉並清除高亮（Esc）")
-            }
-
-            if let title = currentHitTitle, !title.isEmpty {
-                Text("目前結果：\(title)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .padding(.leading, 24)
-            }
+        VStack(spacing: 6) {
+            searchRow
+            if state.replaces { replaceRow }
         }
+        .buttonStyle(CapsuleIconButtonStyle(width: 24, height: 24))
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(width: 380)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10)
-            .strokeBorder(Color.primary.opacity(0.12)))
-        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
-        .onAppear { isFocused = true }
+        .padding(.vertical, 6)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.primary.opacity(0.08)))
+        .shadow(color: .black.opacity(0.08), radius: 6, y: 1)
+        .onAppear { focus = .query }
+        .onExitCommand(perform: onClose)
     }
 
-    private var hitLabel: String {
-        if state.searchQuery.isEmpty { return "" }
-        if hitCount == 0 { return "無結果" }
-        let current = min(max(state.currentHitIndex + 1, 1), hitCount)
-        return "\(current)/\(hitCount)"
+    private var searchRow: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("搜尋主題、備註、標籤", text: Binding(
+                get: { state.searchQuery },
+                set: { if $0 != state.searchQuery { state.searchQuery = $0; state.performSearch() } }))
+                .textFieldStyle(.plain)
+                .focused($focus, equals: .query)
+                .onSubmit { state.nextHit(); focus = .query }
+            if !state.searchQuery.isEmpty {
+                let count = state.searchHitIds.count
+                Text(count == 0 ? "找不到" : "\(state.currentHitIndex + 1) / \(count)")
+                    .font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
+                    .fixedSize()
+                Button { state.previousHit() } label: { Image(systemName: "chevron.up") }
+                    .disabled(count == 0).help("上一個（⇧⌘G）").accessibilityLabel("上一個結果")
+                Button { state.nextHit() } label: { Image(systemName: "chevron.down") }
+                    .disabled(count == 0).help("下一個（⌘G）").accessibilityLabel("下一個結果")
+            }
+            optionMenu
+            filterMenu
+            Button(action: onClose) { Image(systemName: "xmark") }
+                .help("關閉（Esc）").accessibilityLabel("關閉搜尋")
+        }
+        .frame(height: 24)
     }
 
-    private func close() {
-        state.searchQuery = ""
-        state.performSearch()
-        dismiss()
+    private var replaceRow: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.turn.down.right").foregroundStyle(.secondary)
+            TextField("取代為", text: $replacement)
+                .textFieldStyle(.plain)
+                .focused($focus, equals: .replacement)
+                .onSubmit { state.replaceCurrentHit(with: replacement); focus = .replacement }
+            let count = state.replaceableHitIds.count
+            Group {
+                Button("取代") { state.replaceCurrentHit(with: replacement) }
+                    .help("取代目前這一個，並跳到下一個")
+                Button("全部取代（\(count)）") { state.replaceAllHits(with: replacement) }
+                    .help("取代所有主題文字；備註和標籤不會變動")
+            }
+            .disabled(count == 0)
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+        .frame(height: 24)
+    }
+
+    private var optionMenu: some View {
+        Menu {
+            Toggle("取代", isOn: $state.replaces)
+            Divider()
+            Toggle("區分大小寫", isOn: Binding(
+                get: { state.searchesCase }, set: { state.searchesCase = $0; state.performSearch() }))
+            Toggle("搜尋所有圖面", isOn: Binding(
+                get: { state.searchesAllSheets },
+                set: { state.searchesAllSheets = $0; state.performSearch() }))
+        } label: {
+            Image(systemName: "slider.horizontal.3")
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .foregroundStyle(state.searchesCase || state.searchesAllSheets || state.replaces
+                         ? Color.accentColor : .primary)
+        .help("搜尋選項與取代")
+        .accessibilityLabel("搜尋選項")
+    }
+
+    private var filterMenu: some View {
+        var labels: Set<String> = [], markers: Set<String> = []
+        state.sheet.rootTopic.walk { topic in
+            labels.formUnion(topic.labels.map(\.title))
+            markers.formUnion(topic.markers.map(\.markerId))
+        }
+        return Menu {
+            if labels.isEmpty && markers.isEmpty { Text("這張圖面還沒有標籤或標記") }
+            if !labels.isEmpty {
+                Section("標籤") {
+                    ForEach(labels.sorted(), id: \.self) { item($0, $0, \.labels) }
+                }
+            }
+            if !markers.isEmpty {
+                Section("標記") {
+                    ForEach(markers.sorted(), id: \.self) { item(MarkerCatalog.name($0), $0, \.markerIds) }
+                }
+            }
+            if !state.filter.isEmpty {
+                Divider()
+                Toggle("要符合全部條件", isOn: $state.filter.matchAll)
+                Button("清除篩選") { state.filter = TopicFilter() }
+            }
+        } label: {
+            Image(systemName: "line.3.horizontal.decrease")
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .foregroundStyle(state.filter.isEmpty ? .primary : Color.accentColor)
+        .help("依標籤或標記篩選，可選多個")
+        .accessibilityLabel("篩選")
+    }
+
+    private func item(_ name: String, _ value: String,
+                      _ key: WritableKeyPath<TopicFilter, Set<String>>) -> some View {
+        Toggle(name, isOn: Binding(
+            get: { state.filter[keyPath: key].contains(value) },
+            set: { isOn in
+                if isOn { state.filter[keyPath: key].insert(value) }
+                else { state.filter[keyPath: key].remove(value) }
+            }))
     }
 }

@@ -16,6 +16,35 @@ public enum StructureType: String, Equatable, Sendable, CaseIterable {
     case treeTable    // 樹格圖
     case matrix       // 矩陣圖
 
+    /// The directions Xmind offers for this structure; the first one is
+    /// the default.
+    public var variants: [(structureClass: String, name: String)] {
+        switch self {
+        case .mindMap: return [("org.xmind.ui.map.clockwise", "順時針"),
+                               ("org.xmind.ui.map.anticlockwise", "逆時針"),
+                               ("org.xmind.ui.map.unbalanced", "非平衡")]
+        case .logic: return [("org.xmind.ui.logic.right", "向右"),
+                             ("org.xmind.ui.logic.left", "向左")]
+        case .brace: return [("org.xmind.ui.brace.right", "向右"),
+                             ("org.xmind.ui.brace.left", "向左")]
+        case .orgChart: return [("org.xmind.ui.org-chart.down", "向下"),
+                                ("org.xmind.ui.org-chart.up", "向上")]
+        case .tree: return [("org.xmind.ui.tree.right", "向右"),
+                            ("org.xmind.ui.tree.left", "向左")]
+        case .timeline: return [("org.xmind.ui.timeline.horizontal", "水平"),
+                                ("org.xmind.ui.timeline.horizontal.up", "上方"),
+                                ("org.xmind.ui.timeline.horizontal.down", "下方"),
+                                ("org.xmind.ui.timeline.sided.horizontal", "上下交錯"),
+                                ("org.xmind.ui.timeline.vertical", "垂直"),
+                                ("org.xmind.ui.timeline.through.vertical", "垂直置中")]
+        case .fishbone: return [("org.xmind.ui.fishbone.leftHeaded", "魚頭向左"),
+                                ("org.xmind.ui.fishbone.rightHeaded", "魚頭向右")]
+        case .treeTable: return [("org.xmind.ui.treetable", "標題在左"),
+                                 ("org.xmind.ui.treetable.toptitle", "標題在上")]
+        case .matrix: return [(defaultStructureClass, "")]
+        }
+    }
+
     /// Default XMind `structureClass` identifier written for this structure.
     public var defaultStructureClass: String {
         switch self {
@@ -26,8 +55,16 @@ public enum StructureType: String, Equatable, Sendable, CaseIterable {
         case .tree: return "org.xmind.ui.tree.right"
         case .timeline: return "org.xmind.ui.timeline.horizontal"
         case .fishbone: return "org.xmind.ui.fishbone.leftHeaded"
-        case .treeTable: return "org.xmind.ui.tree-table"
-        case .matrix: return "org.xmind.ui.matrix"
+        case .treeTable: return "org.xmind.ui.treetable"
+        case .matrix: return "org.xmind.ui.spreadsheet"
+        }
+    }
+
+    /// Structure its branches use when they carry none of their own.
+    public var childStructure: StructureType {
+        switch self {
+        case .mindMap, .timeline, .fishbone, .matrix: return .logic
+        case .logic, .brace, .orgChart, .tree, .treeTable: return self
         }
     }
 
@@ -43,7 +80,7 @@ public enum StructureType: String, Equatable, Sendable, CaseIterable {
         else if s.contains("timeline") { self = .timeline }
         else if s.contains("fishbone") { self = .fishbone }
         else if s.contains("tree-table") || s.contains("treetable") || s.contains("table") { self = .treeTable }
-        else if s.contains("matrix") || s.contains("grid") { self = .matrix }
+        else if s.contains("spreadsheet") || s.contains("matrix") || s.contains("grid") { self = .matrix }
         else if s.contains("tree") { self = .tree }
         else { return nil }
     }
@@ -87,6 +124,62 @@ public struct Note: Equatable, Sendable {
     }
 }
 
+/// Image shown in a topic. `src` is `xap:resources/<name>`, the data is
+/// the workbook's extra entry `resources/<name>`.
+public struct TopicImage: Equatable, Sendable {
+    public var src: String
+    public var width: Double?
+    public var height: Double?
+    /// "top" (default), "bottom", "left" or "right" of the title.
+    public var align: String?
+    public var rawFields: [String: JSONValue]
+    /// Size of the picture itself, for one without a size in the file.
+    public var naturalSize: LayoutSize?
+
+    public init(src: String, width: Double? = nil, height: Double? = nil,
+                align: String? = nil, rawFields: [String: JSONValue] = [:]) {
+        self.src = src; self.width = width; self.height = height
+        self.align = align; self.rawFields = rawFields
+    }
+
+    public init(entryName: String, width: Double, height: Double) {
+        self.init(src: "xap:" + entryName, width: width, height: height)
+    }
+
+    /// Reads the size out of a PNG or SVG.
+    static func naturalSize(of data: Data) -> LayoutSize? {
+        if data.count > 24, data.starts(with: [0x89, 0x50, 0x4E, 0x47]) {
+            func number(_ at: Int) -> Double {
+                data.dropFirst(at).prefix(4).reduce(0) { $0 * 256 + Double($1) }
+            }
+            return LayoutSize(width: number(16), height: number(20))
+        }
+        let head = String(decoding: data.prefix(2_000), as: UTF8.self)
+        guard let start = head.range(of: "<svg") else { return nil }
+        let tag = head[start.lowerBound...].prefix { $0 != ">" }
+        func attribute(_ name: String) -> [Double] {
+            guard let from = tag.range(of: " \(name)=\"") else { return [] }
+            return tag[from.upperBound...].prefix { $0 != "\"" }.split { " ,".contains($0) }.compactMap {
+                // MathJax sizes formulas in x-heights.
+                $0.hasSuffix("ex") ? Double($0.dropLast(2)).map { $0 * 7.5 } : Double($0.replacingOccurrences(of: "px", with: ""))
+            }
+        }
+        if let width = attribute("width").first, let height = attribute("height").first {
+            return LayoutSize(width: width, height: height)
+        }
+        let box = attribute("viewBox")
+        return box.count == 4 ? LayoutSize(width: box[2], height: box[3]) : nil
+    }
+
+    /// Package entry holding the image data.
+    public var entryName: String? { Self.entryName(for: src) }
+
+    /// Also used for attachments, whose `href` has the same form.
+    public static func entryName(for reference: String) -> String? {
+        reference.hasPrefix("xap:") ? String(reference.dropFirst(4)) : nil
+    }
+}
+
 /// A link from a topic to another topic (XMind topic link),
 /// stored in the file as `href: "xmind:#<topicId>"`.
 public struct TopicLink: Equatable, Sendable {
@@ -119,7 +212,7 @@ public struct TopicStyle: Equatable, Sendable {
         }
         return nil
     }
-    public var isBold: Bool { properties["fo:font-weight"]?.stringValue == "bold" }
+    public var isBold: Bool { FontWeight.isBold(properties["fo:font-weight"]) ?? false }
     /// e.g. "org.xmind.topicShape.roundedRect"
     public var shapeClass: String? { properties["shape-class"]?.stringValue }
 }
@@ -165,7 +258,25 @@ public struct Summary: Equatable, Sendable {
     public var childRange: ClosedRange<Int>? { RangeString.parse(range) }
 }
 
+/// Xmind writes weights as "bold"/"normal", "600" or 600.
+enum FontWeight {
+    static func isBold(_ value: JSONValue?) -> Bool? {
+        guard let value else { return nil }
+        if let number = value.numberValue ?? value.stringValue.flatMap(Double.init) {
+            return number >= 600
+        }
+        switch value.stringValue {
+        case "bold": return true
+        case "normal": return false
+        default: return nil
+        }
+    }
+}
+
 public enum RangeString {
+    /// Range of a boundary around a topic together with all its children.
+    public static let master = "master"
+
     public static func parse(_ range: String) -> ClosedRange<Int>? {
         let trimmed = range.trimmingCharacters(in: CharacterSet(charactersIn: "() "))
         let parts = trimmed.split(separator: ",")
@@ -189,6 +300,11 @@ public struct Topic: Equatable, Sendable {
     /// Detached children — free topics (自由主題) floating on the canvas.
     /// On the root topic these are the sheet's free topics.
     public var detachedChildren: [Topic]
+    /// Summary topics (概要), referenced by `summaries[].topicId`.
+    public var summaryTopics: [Topic]
+    /// Callouts (標註) attached to this topic.
+    public var callouts: [Topic]
+    public var image: TopicImage?
     public var labels: [Label]
     public var markers: [Marker]
     public var note: Note?
@@ -219,9 +335,13 @@ public struct Topic: Equatable, Sendable {
                 style: TopicStyle? = nil,
                 boundaries: [Boundary] = [],
                 summaries: [Summary] = [],
+                summaryTopics: [Topic] = [],
+                callouts: [Topic] = [],
+                image: TopicImage? = nil,
                 rawFields: [String: JSONValue] = [:]) {
         self.id = id; self.title = title; self.children = children
         self.detachedChildren = detachedChildren; self.labels = labels
+        self.summaryTopics = summaryTopics; self.callouts = callouts; self.image = image
         self.markers = markers; self.note = note; self.href = href
         self.structureClass = structureClass; self.collapsed = collapsed
         self.position = position; self.style = style
@@ -247,19 +367,124 @@ public struct Topic: Equatable, Sendable {
 
     public var isFreeTopic: Bool { position != nil }
 
-    /// Depth-first walk including detached children.
+    /// Every topic directly below this one, of any kind.
+    public var allChildren: [Topic] {
+        children + detachedChildren + summaryTopics + callouts
+    }
+
+    /// Depth-first walk over the whole subtree, all kinds of children.
     public func walk(_ visit: (Topic) -> Void) {
         visit(self)
-        children.forEach { $0.walk(visit) }
-        detachedChildren.forEach { $0.walk(visit) }
+        allChildren.forEach { $0.walk(visit) }
     }
 
     public func find(id: String) -> Topic? {
         if self.id == id { return self }
-        for child in children + detachedChildren {
+        for child in allChildren {
             if let found = child.find(id: id) { return found }
         }
         return nil
+    }
+
+    /// The topic whose child (of any kind) has this id.
+    public func parent(of id: String) -> Topic? {
+        for child in allChildren {
+            if child.id == id { return self }
+            if let found = child.parent(of: id) { return found }
+        }
+        return nil
+    }
+
+    mutating func inChildLists(_ body: (inout [Topic]) -> Bool) -> Bool {
+        body(&children) || body(&detachedChildren)
+            || body(&summaryTopics) || body(&callouts)
+    }
+
+    /// Change the topic with this id in place; false when it is not here.
+    @discardableResult
+    public mutating func update(id: String, _ change: (inout Topic) -> Void) -> Bool {
+        if self.id == id { change(&self); return true }
+        return inChildLists { list in
+            for index in list.indices where list[index].update(id: id, change) { return true }
+            return false
+        }
+    }
+
+    /// Levels a map may have; the parser reads a little more.
+    public static let maxDepth = 400
+
+    public func isDeeper(than levels: Int) -> Bool {
+        levels <= 0 || allChildren.contains { $0.isDeeper(than: levels - 1) }
+    }
+
+    /// Change every topic in the subtree, this one included.
+    public mutating func updateAll(_ change: (inout Topic) -> Void) {
+        change(&self)
+        _ = inChildLists { list in
+            for index in list.indices { list[index].updateAll(change) }
+            return false
+        }
+    }
+
+    /// Take a topic out of the tree. Boundary and summary ranges of its
+    /// parent follow the children they covered; a summary whose topic or
+    /// whole range is gone goes too.
+    @discardableResult
+    public mutating func remove(id: String) -> Topic? {
+        if let index = children.firstIndex(where: { $0.id == id }) {
+            shiftRanges(removing: index)
+            return children.remove(at: index)
+        }
+        if let index = summaryTopics.firstIndex(where: { $0.id == id }) {
+            summaries.removeAll { $0.topicId == id }
+            return summaryTopics.remove(at: index)
+        }
+        var removed: Topic?
+        _ = inChildLists { list in
+            if let index = list.firstIndex(where: { $0.id == id }) {
+                removed = list.remove(at: index)
+                return true
+            }
+            for index in list.indices {
+                removed = list[index].remove(id: id)
+                if removed != nil { return true }
+            }
+            return false
+        }
+        return removed
+    }
+
+    /// Insert an attached child, keeping boundary / summary ranges on the
+    /// same children. Inserting inside a range grows it.
+    public mutating func insertChild(_ topic: Topic, at index: Int) {
+        let index = min(max(index, 0), children.count)
+        children.insert(topic, at: index)
+        func shifted(_ range: String) -> String {
+            guard let r = RangeString.parse(range) else { return range }
+            let lower = r.lowerBound >= index ? r.lowerBound + 1 : r.lowerBound
+            let upper = r.upperBound >= index ? r.upperBound + 1 : r.upperBound
+            return RangeString.format(lower...upper)
+        }
+        for i in boundaries.indices { boundaries[i].range = shifted(boundaries[i].range) }
+        for i in summaries.indices { summaries[i].range = shifted(summaries[i].range) }
+    }
+
+    private mutating func shiftRanges(removing index: Int) {
+        /// nil when nothing is left of the range.
+        func shifted(_ range: String) -> String? {
+            guard let r = RangeString.parse(range) else { return range }
+            let lower = r.lowerBound > index ? r.lowerBound - 1 : r.lowerBound
+            let upper = r.upperBound >= index ? r.upperBound - 1 : r.upperBound
+            return lower <= upper ? RangeString.format(lower...upper) : nil
+        }
+        boundaries = boundaries.compactMap { boundary in
+            shifted(boundary.range).map { var copy = boundary; copy.range = $0; return copy }
+        }
+        summaries = summaries.compactMap { summary in
+            shifted(summary.range).map { var copy = summary; copy.range = $0; return copy }
+        }
+        let kept = Set(summaries.map(\.topicId))
+        summaryTopics.removeAll { !kept.contains($0.id) }
     }
 
     public static func makeId() -> String {
@@ -273,6 +498,7 @@ public struct Sheet: Equatable, Sendable {
     public var title: String
     public var rootTopic: Topic
     public var relationships: [Relationship]
+    public var zones: [Zone]
     /// Sheet theme object, preserved verbatim.
     public var theme: JSONValue?
     public var rawFields: [String: JSONValue]
@@ -281,10 +507,48 @@ public struct Sheet: Equatable, Sendable {
                 title: String = "",
                 rootTopic: Topic,
                 relationships: [Relationship] = [],
+                zones: [Zone] = [],
                 theme: JSONValue? = nil,
                 rawFields: [String: JSONValue] = [:]) {
-        self.id = id; self.title = title; self.rootTopic = rootTopic
+        self.id = id; self.title = title; self.rootTopic = rootTopic; self.zones = zones
         self.relationships = relationships; self.theme = theme; self.rawFields = rawFields
+    }
+
+    /// Structure a topic's children are laid out with: its own, or the one
+    /// that comes down from its ancestors.
+    public func effectiveStructure(of topicId: String) -> StructureType {
+        func search(_ node: Topic, inherited: StructureType) -> StructureType? {
+            let own = node.structure ?? inherited
+            if node.id == topicId { return own }
+            for child in node.children {
+                if let found = search(child, inherited: own.childStructure) { return found }
+            }
+            for other in node.detachedChildren + node.summaryTopics + node.callouts {
+                if let found = search(other, inherited: .logic) { return found }
+            }
+            return nil
+        }
+        return search(rootTopic, inherited: .mindMap) ?? .mindMap
+    }
+
+    /// The sheet for formats that only know an outline: summaries and
+    /// callouts become children, marked as what they are.
+    public var asPlainOutline: Sheet {
+        func convert(_ topic: Topic) -> Topic {
+            var topic = topic
+            func marked(_ kind: String, _ topics: [Topic]) -> [Topic] {
+                topics.map { var copy = $0; copy.title = kind + "：" + copy.title; return copy }
+            }
+            topic.children = (topic.children + marked("概要", topic.summaryTopics)
+                              + marked("標註", topic.callouts)).map(convert)
+            topic.detachedChildren = topic.detachedChildren.map(convert)
+            topic.summaryTopics = []
+            topic.callouts = []
+            return topic
+        }
+        var copy = self
+        copy.rootTopic = convert(rootTopic)
+        return copy
     }
 
     /// Free topics live as detached children of the root topic.
@@ -305,6 +569,8 @@ public struct Workbook: Equatable, Sendable {
     /// Extra package entries (resources/, Thumbnails/…) preserved on write.
     public var extraEntries: [String: Data]
     public var sourceFormat: WorkbookSourceFormat
+    /// Set for a file that needs a password.
+    public var protection: FileProtection?
 
     public init(sheets: [Sheet],
                 activeSheetId: String? = nil,

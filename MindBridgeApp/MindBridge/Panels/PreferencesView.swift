@@ -1,212 +1,133 @@
-// PreferencesView.swift — 偏好設定（⌘,，四分頁，變更即時生效）
-//
-// 全部以 @AppStorage 儲存，key 前綴 mindbridge.pref.，供主體層讀取：
-// - launchBehavior: "lastDocument" | "templatePicker" | "blank"
-// - autosaveEnabled: Bool / autosaveInterval: Int（秒）
-// - saveFormat: "xmind"
-// - recentDocumentLimit: Int
-// - editAfterCreate: Bool / smartGuidesEnabled: Bool / snapDistance: Double
-// - confirmBeforeDelete: Bool / dragToReparentEnabled: Bool
-// - appearance: "system" | "light" | "dark"（本檔直接套用到 NSApp）
-// - canvasBackground: "dots" | "grid" | "none"
-// - defaultTheme: "classic" | "deepSea" | "paper" | "mono" | "morandi" | "forest"
-// - showMinimap: Bool / accentColorHex: String
-//
-// TODO-VERIFY: Support 的 Color(hex:) -> Color? 與 Color.hexString。
-
+import MindBridgeCore
 import SwiftUI
-import AppKit
 
+/// 設定（⌘,）. Everything here takes effect at once; see `Prefs` for who
+/// reads what.
 struct PreferencesView: View {
-    // 一般
-    @AppStorage("mindbridge.pref.launchBehavior") private var launchBehavior = "lastDocument"
-    @AppStorage("mindbridge.pref.autosaveEnabled") private var autosaveEnabled = true
-    @AppStorage("mindbridge.pref.autosaveInterval") private var autosaveInterval = 30
-    @AppStorage("mindbridge.pref.saveFormat") private var saveFormat = "xmind"
-    @AppStorage("mindbridge.pref.recentDocumentLimit") private var recentDocumentLimit = 10
-
-    // 編輯
-    @AppStorage("mindbridge.pref.editAfterCreate") private var editAfterCreate = true
-    @AppStorage("mindbridge.pref.smartGuidesEnabled") private var smartGuidesEnabled = true
-    @AppStorage("mindbridge.pref.snapDistance") private var snapDistance = 8.0
-    @AppStorage("mindbridge.pref.confirmBeforeDelete") private var confirmBeforeDelete = true
-    @AppStorage("mindbridge.pref.dragToReparentEnabled") private var dragToReparentEnabled = true
-
-    // 外觀
-    @AppStorage("mindbridge.pref.appearance") private var appearance = "system"
-    @AppStorage("mindbridge.pref.canvasBackground") private var canvasBackground = "dots"
-    @AppStorage("mindbridge.pref.defaultTheme") private var defaultTheme = "classic"
-    @AppStorage("mindbridge.pref.showMinimap") private var showMinimap = true
-    @AppStorage("mindbridge.pref.accentColorHex") private var accentColorHex = "#7C3AED"
+    @AppStorage(Prefs.launchBehavior.key) private var launchBehavior = Prefs.launchBehavior.defaultValue
+    @AppStorage(Prefs.autosaveInterval.key) private var autosaveInterval = Prefs.autosaveInterval.defaultValue
+    @AppStorage(Prefs.recentDocumentLimit.key) private var recentLimit = Prefs.recentDocumentLimit.defaultValue
+    @AppStorage(Prefs.editAfterCreate.key) private var editAfterCreate = Prefs.editAfterCreate.defaultValue
+    @AppStorage(Prefs.smartGuidesEnabled.key) private var smartGuides = Prefs.smartGuidesEnabled.defaultValue
+    @AppStorage(Prefs.snapDistance.key) private var snapDistance = Prefs.snapDistance.defaultValue
+    @AppStorage(Prefs.confirmBeforeDelete.key) private var confirmDelete = Prefs.confirmBeforeDelete.defaultValue
+    @AppStorage(Prefs.dragToReparentEnabled.key) private var dragToReparent = Prefs.dragToReparentEnabled.defaultValue
+    @AppStorage(Prefs.wheelZooms.key) private var wheelZooms = Prefs.wheelZooms.defaultValue
+    @AppStorage(Prefs.appearance.key) private var appearance = Prefs.appearance.defaultValue
+    @AppStorage(Prefs.canvasBackground.key) private var canvasBackground = Prefs.canvasBackground.defaultValue
+    @AppStorage(Prefs.defaultTheme.key) private var defaultTheme = Prefs.defaultTheme.defaultValue
+    @AppStorage(Prefs.defaultSkeleton.key) private var defaultSkeleton = Prefs.defaultSkeleton.defaultValue
+    @AppStorage(Prefs.showMinimap.key) private var showMinimap = Prefs.showMinimap.defaultValue
+    @AppStorage(Prefs.showsQuickBar.key) private var showsQuickBar = Prefs.showsQuickBar.defaultValue
+    @AppStorage(Prefs.accentColorHex.key) private var accent = Prefs.accentColorHex.defaultValue
 
     var body: some View {
         TabView {
-            generalTab
-                .tabItem { Label("一般", systemImage: "gearshape") }
-            editingTab
-                .tabItem { Label("編輯", systemImage: "pencil") }
-            shortcutsTab
-                .tabItem { Label("快捷鍵", systemImage: "keyboard") }
-            appearanceTab
-                .tabItem { Label("外觀", systemImage: "paintpalette") }
+            // Each tab as tall as its contents.
+            general.fixedSize(horizontal: false, vertical: true)
+                .tabItem { SwiftUI.Label("一般", systemImage: "gearshape") }
+            editing.fixedSize(horizontal: false, vertical: true)
+                .tabItem { SwiftUI.Label("編輯", systemImage: "pencil") }
+            look.fixedSize(horizontal: false, vertical: true)
+                .tabItem { SwiftUI.Label("外觀", systemImage: "paintpalette") }
         }
-        .frame(width: 600, height: 480)
-        .onAppear { applyAppearance() }
-        .onChange(of: appearance) { _, _ in applyAppearance() }
+        .formStyle(.grouped)
+        .frame(width: 520)
+        .onChange(of: appearance) { Prefs.applyToApp() }
+        .onChange(of: autosaveInterval) { Prefs.applyToApp() }
     }
 
-    // MARK: - 一般
+    private var recentMaximum: Int { max(NSDocumentController.shared.maximumRecentDocumentCount, 2) }
 
-    private var generalTab: some View {
+    private var general: some View {
         Form {
-            Section("啟動") {
-                Picker("啟動時", selection: $launchBehavior) {
-                    Text("開啟上次文件").tag("lastDocument")
-                    Text("顯示範本選擇").tag("templatePicker")
-                    Text("建立空白文件").tag("blank")
-                }
-                Stepper("最近文件數量：\(recentDocumentLimit)",
-                        value: $recentDocumentLimit, in: 0...50)
+            Picker("啟動時", selection: $launchBehavior) {
+                Text("顯示入口頁面").tag("home")
+                Text("開啟上次的文件").tag("lastDocument")
+                Text("建立空白心智圖").tag("blank")
             }
-            Section("儲存") {
-                Toggle("自動儲存", isOn: $autosaveEnabled)
-                Stepper("自動儲存間隔：每 \(autosaveInterval) 秒",
-                        value: $autosaveInterval, in: 10...300, step: 10)
-                    .disabled(!autosaveEnabled)
-                Picker("儲存格式", selection: $saveFormat) {
-                    Text(".xmind（相容 XMind）").tag("xmind")
-                }
+            Picker("自動儲存", selection: $autosaveInterval) {
+                Text("停止編輯後 5 秒").tag(5)
+                Text("停止編輯後 15 秒").tag(15)
+                Text("停止編輯後 30 秒").tag(30)
+                Text("停止編輯後 1 分鐘").tag(60)
             }
+            Text("舊版本可從「檔案 › 回復成」找回。").foregroundStyle(.secondary)
+            // macOS keeps no more than its own limit.
+            Stepper("入口頁面顯示 \(min(recentLimit, recentMaximum)) 個最近檔案", value: Binding(
+                get: { min(recentLimit, recentMaximum) }, set: { recentLimit = $0 }), in: 2...recentMaximum)
             Section {
-                Button("還原全部預設值", role: .destructive) {
-                    resetDefaults()
+                Button("還原所有預設值") {
+                    Prefs.allKeys.forEach(UserDefaults.standard.removeObject)
+                    Prefs.applyToApp()
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
-    // MARK: - 編輯
-
-    private var editingTab: some View {
+    private var editing: some View {
         Form {
-            Section("新增主題") {
-                Toggle("新增節點後立即編輯文字", isOn: $editAfterCreate)
-                LabeledContent("新增同級 / 子主題", value: "Enter / Tab")
-            }
+            Toggle("新增主題後直接輸入文字", isOn: $editAfterCreate)
+            Toggle("刪除有子主題的分支前先詢問", isOn: $confirmDelete)
+            Toggle("點選主題時顯示快捷列", isOn: $showsQuickBar)
             Section("拖曳") {
-                Toggle("拖曳節點改父層", isOn: $dragToReparentEnabled)
-                Toggle("顯示智能對齊輔助線", isOn: $smartGuidesEnabled)
-                HStack {
-                    Text("吸附距離")
-                    Slider(value: $snapDistance, in: 2...24, step: 1)
-                    Text("\(Int(snapDistance)) px")
-                        .monospacedDigit()
-                        .frame(width: 48, alignment: .trailing)
+                Toggle("拖到其他主題上可改變從屬與順序", isOn: $dragToReparent)
+                Toggle("顯示對齊輔助線", isOn: $smartGuides)
+                LabeledContent("吸附距離") {
+                    Slider(value: $snapDistance, in: 2...24, step: 1).frame(width: 160)
+                    Text("\(Int(snapDistance)) 點").monospacedDigit().frame(width: 40, alignment: .trailing)
                 }
-                .disabled(!smartGuidesEnabled)
-                Text("拖曳時按住 ⌘ 可暫停吸附。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                .disabled(!smartGuides)
+                Text("拖曳時按住 ⌘ 可暫時停用吸附。").foregroundStyle(.secondary)
             }
-            Section("刪除") {
-                Toggle("刪除主題前確認", isOn: $confirmBeforeDelete)
+            Section("滑鼠") {
+                Picker("滾輪", selection: $wheelZooms) {
+                    Text("縮放（按住 ⌘ 改為捲動）").tag(true)
+                    Text("捲動（按住 ⌘ 改為縮放）").tag(false)
+                }
             }
-        }
-        .formStyle(.grouped)
-    }
-
-    // MARK: - 快捷鍵
-
-    private var shortcutsTab: some View {
-        VStack(spacing: 0) {
-            ShortcutsView()
-            Divider()
-            Text("自訂錄製快捷鍵規劃中；目前為內建配置，衝突提示將隨錄製功能一併提供。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(10)
         }
     }
 
-    // MARK: - 外觀
-
-    private var appearanceTab: some View {
+    private var look: some View {
         Form {
-            Section("主題") {
-                Picker("外觀", selection: $appearance) {
-                    Text("跟隨系統").tag("system")
-                    Text("淺色").tag("light")
-                    Text("深色").tag("dark")
+            Picker("外觀", selection: $appearance) {
+                Text("跟隨系統").tag("system")
+                Text("淺色").tag("light")
+                Text("深色").tag("dark")
+            }
+            LabeledContent("強調色") {
+                ColorPicker("強調色", selection: Binding(
+                    get: { Color(hex: accent.isEmpty ? nil : accent) ?? .accentColor },
+                    set: { accent = $0.hexString ?? "" }), supportsOpacity: false)
+                    .labelsHidden()
+                Button("使用系統顏色") { accent = "" }.disabled(accent.isEmpty)
+            }
+            Section("新的心智圖") {
+                Picker("風格", selection: $defaultSkeleton) {
+                    let own = Prefs.customStyles
+                    if !own.isEmpty {
+                        ForEach(own) { Text($0.name).tag($0.id) }
+                        Divider()
+                    }
+                    ForEach(MapSkeleton.all) { Text($0.name).tag($0.id) }
                 }
-                .pickerStyle(.segmented)
-                Picker("畫布背景", selection: $canvasBackground) {
+                if defaultSkeleton.hasPrefix("CUSTOM-") {
+                    LabeledContent("配色", value: "跟著自己的風格")
+                } else {
+                    Picker("配色", selection: $defaultTheme) {
+                        ForEach(Prefs.allThemes) { Text($0.name).tag($0.id) }
+                    }
+                }
+            }
+            Section("畫布") {
+                Picker("背景花紋", selection: $canvasBackground) {
                     Text("點陣").tag("dots")
                     Text("格線").tag("grid")
                     Text("空白").tag("none")
                 }
-                .pickerStyle(.segmented)
-                Picker("新文件預設配色主題", selection: $defaultTheme) {
-                    Text("經典彩虹").tag("classic")
-                    Text("海洋").tag("ocean")
-                    Text("暖陽").tag("warm")
-                    Text("粉彩").tag("pastel")
-                    Text("深夜").tag("midnight")
-                    Text("森林").tag("forest")
-                }
-            }
-            Section("介面") {
                 Toggle("顯示小地圖", isOn: $showMinimap)
-                ColorPicker("強調色", selection: Binding(
-                    get: { Color(hex: accentColorHex) ?? .accentColor },
-                    set: { accentColorHex = $0.hexString ?? accentColorHex }
-                ), supportsOpacity: false)
             }
         }
-        .formStyle(.grouped)
-    }
-
-    // MARK: - 套用 / 還原
-
-    private func applyAppearance() {
-        switch appearance {
-        case "light":
-            NSApp.appearance = NSAppearance(named: .aqua)
-        case "dark":
-            NSApp.appearance = NSAppearance(named: .darkAqua)
-        default:
-            NSApp.appearance = nil
-        }
-    }
-
-    private func resetDefaults() {
-        let keys = [
-            "mindbridge.pref.launchBehavior", "mindbridge.pref.autosaveEnabled",
-            "mindbridge.pref.autosaveInterval", "mindbridge.pref.saveFormat",
-            "mindbridge.pref.recentDocumentLimit", "mindbridge.pref.editAfterCreate",
-            "mindbridge.pref.smartGuidesEnabled", "mindbridge.pref.snapDistance",
-            "mindbridge.pref.confirmBeforeDelete", "mindbridge.pref.dragToReparentEnabled",
-            "mindbridge.pref.appearance", "mindbridge.pref.canvasBackground",
-            "mindbridge.pref.defaultTheme", "mindbridge.pref.showMinimap",
-            "mindbridge.pref.accentColorHex",
-        ]
-        keys.forEach { UserDefaults.standard.removeObject(forKey: $0) }
-        // @AppStorage 不會因外部移除自動刷新，逐一寫回預設值
-        launchBehavior = "lastDocument"
-        autosaveEnabled = true
-        autosaveInterval = 30
-        saveFormat = "xmind"
-        recentDocumentLimit = 10
-        editAfterCreate = true
-        smartGuidesEnabled = true
-        snapDistance = 8
-        confirmBeforeDelete = true
-        dragToReparentEnabled = true
-        appearance = "system"
-        canvasBackground = "dots"
-        defaultTheme = "classic"
-        showMinimap = true
-        accentColorHex = "#7C3AED"
-        applyAppearance()
     }
 }

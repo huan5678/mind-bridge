@@ -37,9 +37,6 @@ struct QuickEntryView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Text("⌘⇧⏎")
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
             }
 
             HStack(alignment: .top, spacing: 12) {
@@ -181,20 +178,7 @@ struct QuickEntryView: View {
     }
 
     private func confirm() {
-        let topics = Self.buildTopics(from: parsedLines)
-        guard !topics.isEmpty else { return }
-        let targetId = targetTopic.id
-        let sheetIndex = state.activeSheetIndex
-        let firstId = topics[0].id
-        state.mutate("快速輸入（\(parsedLines.count) 個主題）") { workbook in
-            guard workbook.sheets.indices.contains(sheetIndex) else { return }
-            _ = workbook.sheets[sheetIndex].rootTopic.updateTopic(id: targetId) { node in
-                node.children.append(contentsOf: topics)
-                node.collapsed = false
-            }
-        }
-        state.select(topicId: firstId)
-        text = ""
+        state.insert(Self.buildTopics(from: parsedLines), under: targetTopic.id, label: "快速輸入")
         isPresented = false
     }
 }
@@ -246,23 +230,5 @@ private struct QuickEntryTextView: NSViewRepresentable {
             guard let textView = notification.object as? NSTextView else { return }
             text = textView.string
         }
-    }
-}
-
-private extension Topic {
-    @discardableResult
-    mutating func updateTopic(id: String, _ change: (inout Topic) -> Void) -> Bool {
-        if self.id == id {
-            change(&self)
-            return true
-        }
-        for index in children.indices where children[index].updateTopic(id: id, change) {
-            return true
-        }
-        for index in detachedChildren.indices
-        where detachedChildren[index].updateTopic(id: id, change) {
-            return true
-        }
-        return false
     }
 }

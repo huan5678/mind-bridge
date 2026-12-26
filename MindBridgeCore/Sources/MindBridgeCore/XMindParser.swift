@@ -1,9 +1,22 @@
 import Foundation
 
-public enum XMindParseError: Error, Equatable {
+public enum XMindParseError: LocalizedError, Equatable {
     case notAnXMindFile
     case missingContent
     case malformedContent(String)
+    /// Protected, and no password was given.
+    case encrypted(hint: String)
+    case wrongPassword
+
+    public var errorDescription: String? {
+        switch self {
+        case .notAnXMindFile: "這不是有效的 .xmind 檔案，或檔案已經損毀。"
+        case .missingContent: "檔案裡沒有心智圖內容。"
+        case .malformedContent: "心智圖內容的格式不正確，無法讀取。"
+        case .encrypted: "這個檔案有密碼保護，請輸入密碼。"
+        case .wrongPassword: "密碼不正確。"
+        }
+    }
 }
 
 /// Entry point for reading .xmind files.
@@ -16,17 +29,25 @@ public struct XMindParser: Sendable {
         self.archiveReader = archiveReader
     }
 
-    public func parse(data: Data) throws -> Workbook {
+    /// Throws `.encrypted` for a protected file without a password.
+    public func parse(data: Data, password: String? = nil) throws -> Workbook {
         let entries: [ZipEntry]
         do {
             entries = try archiveReader.readEntries(from: data)
         } catch {
             throw XMindParseError.notAnXMindFile
         }
-        return try parse(entries: entries)
+        return try DeepStack.run {
+            do {
+                return try parse(entries: entries, password: password)
+            } catch let error as JSONParseError {
+                throw XMindParseError.malformedContent("\(error)")
+            }
+        }
     }
 
-    public func parse(entries: [ZipEntry]) throws -> Workbook {
+    public func parse(entries: [ZipEntry], password: String? = nil) throws -> Workbook {
+        let (entries, protection) = try FileEncryption.unlock(entries, password: password)
         var byName: [String: Data] = [:]
         for entry in entries { byName[entry.name] = entry.data }
 
@@ -42,12 +63,16 @@ public struct XMindParser: Sendable {
             var workbook = try XMindJSONParser.parse(
                 contentJSON: contentJSON, metadataJSON: byName["metadata.json"])
             workbook.extraEntries = extra
-            return workbook
+            workbook.protection = protection
+            for index in workbook.sheets.indices {
+                workbook.sheets[index].rootTopic.readImageSizes(from: extra)
+            }
+            return workbook.withUniqueIds
         }
         if let contentXML = byName["content.xml"] {
-            var workbook = try XMindXMLParser.parse(contentXML: contentXML)
-            workbook.extraEntries = extra
-            return workbook
+            var workbook = try XMindXMLParser.parse(contentXML: contentXML, entries: extra)
+            workbook.protection = protection
+            return workbook.withUniqueIds
         }
         throw XMindParseError.missingContent
     }
@@ -57,18 +82,18 @@ public struct XMindParser: Sendable {
 
 public enum XMindJSONParser {
     private static let sheetKnownKeys: Set<String> = [
-        "id", "class", "title", "rootTopic", "relationships", "theme",
+        "id", "class", "title", "rootTopic", "relationships", "zones", "theme",
     ]
     private static let topicKnownKeys: Set<String> = [
         "id", "class", "title", "children", "labels", "markers", "notes",
         "href", "structureClass", "branch", "position", "style",
-        "boundaries", "summaries",
+        "boundaries", "summaries", "image",
     ]
 
     public static func parse(contentJSON: Data, metadataJSON: Data?) throws -> Workbook {
         let root = try JSONCodec.parse(contentJSON)
-        guard let sheetValues = root.arrayValue else {
-            throw XMindParseError.malformedContent("content.json top level is not an array")
+        guard let sheetValues = root.arrayValue, !sheetValues.isEmpty else {
+            throw XMindParseError.malformedContent("content.json is not a list of sheets")
         }
         let sheets = try sheetValues.map(parseSheet)
         var metadata: [String: JSONValue] = [:]
@@ -78,10 +103,30 @@ public enum XMindJSONParser {
             metadata = object
         }
         return Workbook(
-            sheets: sheets,
+            sheets: sheets.map(adoptingSummaryTopics),
             activeSheetId: metadata["activeSheetId"]?.stringValue ?? sheets.first?.id,
             metadata: metadata,
             sourceFormat: .modernJSON)
+    }
+
+    /// MindBridge 0.1 stored summary topics as free topics of the root,
+    /// where Xmind cannot find them; move them to their owner.
+    static func adoptingSummaryTopics(_ sheet: Sheet) -> Sheet {
+        var sheet = sheet
+        for free in sheet.rootTopic.detachedChildren {
+            var ownerId: String?
+            sheet.rootTopic.walk { topic in
+                if topic.summaries.contains(where: { $0.topicId == free.id }) { ownerId = topic.id }
+            }
+            guard let ownerId else { continue }
+            sheet.rootTopic.detachedChildren.removeAll { $0.id == free.id }
+            sheet.rootTopic.update(id: ownerId) { owner in
+                var summary = free
+                summary.position = nil
+                owner.summaryTopics.append(summary)
+            }
+        }
+        return sheet
     }
 
     static func parseSheet(_ value: JSONValue) throws -> Sheet {
@@ -97,6 +142,7 @@ public enum XMindJSONParser {
             title: object["title"]?.stringValue ?? "",
             rootTopic: try parseTopic(rootValue),
             relationships: relationships,
+            zones: (object["zones"]?.arrayValue ?? []).compactMap(Zone.init(json:)),
             theme: object["theme"],
             rawFields: object.filter { !sheetKnownKeys.contains($0.key) })
     }
@@ -107,14 +153,21 @@ public enum XMindJSONParser {
         }
         var children: [Topic] = []
         var detached: [Topic] = []
+        var summaryTopics: [Topic] = []
+        var callouts: [Topic] = []
         if let childrenObject = object["children"]?.objectValue {
+            summaryTopics = try (childrenObject["summary"]?.arrayValue ?? []).map(parseTopic)
+            callouts = try (childrenObject["callout"]?.arrayValue ?? []).map(parseTopic)
             children = try (childrenObject["attached"]?.arrayValue ?? []).map(parseTopic)
             detached = try (childrenObject["detached"]?.arrayValue ?? []).map(parseTopic)
         }
         var raw = object.filter { !topicKnownKeys.contains($0.key) }
-        // Preserve any non-attached/detached children buckets verbatim.
+        // "importantTopic", "minorTopic" and "expiredTopic" pick a style of the theme.
+        if let topicClass = object["class"], topicClass.stringValue != "topic" { raw["class"] = topicClass }
+        // Preserve children buckets of unknown kinds verbatim.
         if let childrenObject = object["children"]?.objectValue {
-            let otherBuckets = childrenObject.filter { $0.key != "attached" && $0.key != "detached" }
+            let known = ["attached", "detached", "summary", "callout"]
+            let otherBuckets = childrenObject.filter { !known.contains($0.key) }
             if !otherBuckets.isEmpty {
                 raw["__childrenOtherBuckets"] = .object(otherBuckets)
             }
@@ -134,6 +187,9 @@ public enum XMindJSONParser {
             style: parseStyle(object["style"]),
             boundaries: (object["boundaries"]?.arrayValue ?? []).compactMap(parseBoundary),
             summaries: (object["summaries"]?.arrayValue ?? []).compactMap(parseSummary),
+            summaryTopics: summaryTopics,
+            callouts: callouts,
+            image: parseImage(object["image"]),
             rawFields: raw)
     }
 
@@ -160,9 +216,16 @@ public enum XMindJSONParser {
     }
 
     static func parseNote(_ value: JSONValue?) -> Note? {
-        guard let object = value?.objectValue else { return nil }
-        let plain = object["plain"]?["content"]?.stringValue ?? ""
-        return Note(plainText: plain, rawNotes: object)
+        value?.objectValue.map(Note.init(raw:))
+    }
+
+    static func parseImage(_ value: JSONValue?) -> TopicImage? {
+        guard let object = value?.objectValue,
+              let src = object["src"]?.stringValue else { return nil }
+        return TopicImage(
+            src: src, width: object["width"]?.numberValue,
+            height: object["height"]?.numberValue, align: object["align"]?.stringValue,
+            rawFields: object.filter { !["src", "width", "height", "align"].contains($0.key) })
     }
 
     static func parsePosition(_ value: JSONValue?) -> TopicPosition? {
@@ -194,12 +257,11 @@ public enum XMindJSONParser {
     }
 
     static func parseBoundary(_ value: JSONValue) -> Boundary? {
-        guard let object = value.objectValue,
-              let range = object["range"]?.stringValue else { return nil }
+        guard let object = value.objectValue else { return nil }
         return Boundary(
             id: object["id"]?.stringValue ?? Topic.makeId(),
             title: object["title"]?.stringValue ?? "",
-            range: range,
+            range: object["range"]?.stringValue ?? RangeString.master,
             rawFields: object.filter { !["id", "title", "range"].contains($0.key) })
     }
 

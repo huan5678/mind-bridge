@@ -17,11 +17,16 @@ public struct XMindWriter: Sendable {
     }
 
     public func write(_ workbook: Workbook) throws -> Data {
-        let entries = makeEntries(workbook)
-        return try archiveWriter.writeEntries(entries)
+        // Documents are saved on a background thread.
+        try DeepStack.run {
+            var entries = makeEntries(workbook)
+            if let protection = workbook.protection { entries = try FileEncryption.lock(entries, with: protection) }
+            return try archiveWriter.writeEntries(entries)
+        }
     }
 
     public func makeEntries(_ workbook: Workbook) -> [ZipEntry] {
+        let workbook = workbook.withUniqueIds
         let contentJSON = JSONCodec.serialize(
             .array(workbook.sheets.map(sheetJSON)))
         let metadataJSON = JSONCodec.serialize(.object(metadataObject(workbook)))
@@ -90,6 +95,9 @@ public struct XMindWriter: Sendable {
         } else {
             object.removeValue(forKey: "relationships")
         }
+        var tidy = sheet
+        tidy.tidyZones()
+        if !tidy.zones.isEmpty { object["zones"] = .array(tidy.zones.map(\.json)) }
         return .object(object)
     }
 
@@ -97,7 +105,7 @@ public struct XMindWriter: Sendable {
         var object = topic.rawFields
         let otherBuckets = object.removeValue(forKey: "__childrenOtherBuckets")?.objectValue ?? [:]
         object["id"] = .string(topic.id)
-        object["class"] = .string("topic")
+        object["class"] = object["class"] ?? .string("topic")
         object["title"] = .string(topic.title)
 
         var childrenObject = otherBuckets
@@ -106,6 +114,12 @@ public struct XMindWriter: Sendable {
         }
         if !topic.detachedChildren.isEmpty {
             childrenObject["detached"] = .array(topic.detachedChildren.map(topicJSON))
+        }
+        if !topic.summaryTopics.isEmpty {
+            childrenObject["summary"] = .array(topic.summaryTopics.map(topicJSON))
+        }
+        if !topic.callouts.isEmpty {
+            childrenObject["callout"] = .array(topic.callouts.map(topicJSON))
         }
         if childrenObject.isEmpty {
             object.removeValue(forKey: "children")
@@ -132,12 +146,18 @@ public struct XMindWriter: Sendable {
                 return .object(markerObject)
             })
         }
+        if let image = topic.image {
+            var imageObject = image.rawFields
+            imageObject["src"] = .string(image.src)
+            imageObject["width"] = image.width.map(JSONValue.number)
+            imageObject["height"] = image.height.map(JSONValue.number)
+            imageObject["align"] = image.align.map(JSONValue.string)
+            object["image"] = .object(imageObject)
+        } else {
+            object.removeValue(forKey: "image")
+        }
         if let note = topic.note {
-            var notesObject = note.rawNotes
-            var plainObject = notesObject["plain"]?.objectValue ?? [:]
-            plainObject["content"] = .string(note.plainText)
-            notesObject["plain"] = .object(plainObject)
-            object["notes"] = .object(notesObject)
+            object["notes"] = note.json
         } else {
             object.removeValue(forKey: "notes")
         }

@@ -23,14 +23,6 @@ public struct TopicFilter: Equatable, Sendable {
         self.matchAll = matchAll
     }
 
-    public static func byLabel(_ label: String) -> TopicFilter {
-        TopicFilter(labels: [label])
-    }
-
-    public static func byMarker(_ markerId: String) -> TopicFilter {
-        TopicFilter(markerIds: [markerId])
-    }
-
     public var isEmpty: Bool { labels.isEmpty && markerIds.isEmpty }
 
     public func matches(_ topic: Topic) -> Bool {
@@ -76,33 +68,11 @@ public struct TopicFilter: Equatable, Sendable {
                 }
             }
             let path = ancestors + [topic.id]
-            for child in topic.children + topic.detachedChildren {
+            for child in topic.allChildren {
                 visit(child, ancestors: path)
             }
         }
         visit(sheet.rootTopic, ancestors: [])
         return visible
-    }
-}
-
-extension Sheet {
-    public func matchingTopicIds(_ filter: TopicFilter) -> Set<String> {
-        filter.matchingIds(in: self)
-    }
-
-    /// Ancestor ids of a topic, root first, excluding the topic itself.
-    /// Empty when the topic is the root or not in this sheet — check
-    /// `rootTopic.find(id:)` to tell those apart.
-    public func ancestorIds(of topicId: String) -> [String] {
-        func search(_ topic: Topic, path: [String]) -> [String]? {
-            if topic.id == topicId { return path }
-            for child in topic.children + topic.detachedChildren {
-                if let found = search(child, path: path + [topic.id]) {
-                    return found
-                }
-            }
-            return nil
-        }
-        return search(rootTopic, path: []) ?? []
     }
 }

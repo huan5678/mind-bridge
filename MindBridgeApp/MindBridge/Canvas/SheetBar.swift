@@ -1,93 +1,116 @@
-import SwiftUI
 import MindBridgeCore
+import SwiftUI
 
-/// Wireframe A bottom bar: sheet tabs (switch / add / rename / duplicate /
-/// delete via context menu), topic count and save state on the right.
+extension Notification.Name {
+    static let mindBridgeRenameSheet = Notification.Name("mindBridgeRenameSheet")
+}
+
+/// Bottom bar: the sheets (圖面) and the number of topics. Whether the
+/// file is saved is the window title's job: only NSDocument knows.
 struct SheetBar: View {
     @ObservedObject var state: DocumentState
-    @State private var renamingIndex: Int?
-    @State private var renameDraft = ""
+    @State private var renaming: Int?
+    @State private var draft = ""
+    @FocusState private var isRenaming: Bool
 
     var body: some View {
         HStack(spacing: 6) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(Array(state.workbook.sheets.enumerated()),
-                            id: \.element.id) { index, sheet in
-                        sheetTab(index: index, sheet: sheet)
+                HStack(spacing: 2) {
+                    ForEach(Array(state.workbook.sheets.enumerated()), id: \.element.id) { index, sheet in
+                        if renaming == index { field(index) } else { tab(index, sheet) }
                     }
+                    Button { state.addSheet() } label: { Image(systemName: "plus") }
+                        .buttonStyle(CapsuleIconButtonStyle())
+                        .help("新增圖面（⌥⌘N）")
+                        .accessibilityLabel("新增圖面")
                 }
-                .padding(.horizontal, 2)
             }
-            Button {
-                state.addSheet()
-            } label: {
-                Image(systemName: "plus")
+            if state.workbook.protection != nil {
+                Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(.secondary)
+                    .help("這個檔案有密碼保護").accessibilityLabel("這個檔案有密碼保護")
             }
-            .buttonStyle(.borderless)
-            .help("新增 Sheet")
-            Spacer()
-            Text("\(state.topicCount) 個主題")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            HStack(spacing: 4) {
-                Image(systemName: state.isDirty
-                      ? "circle.fill" : "checkmark.circle")
-                    .font(.system(size: 8))
-                    .foregroundStyle(state.isDirty ? Color.orange : Color.green)
-                Text(state.isDirty ? "未儲存變更" : "已儲存")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
+            Text(state.selection.count > 1
+                 ? "已選 \(state.selection.count) 個，共 \(state.topicCount) 個主題"
+                 : "\(state.topicCount) 個主題")
+                .font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 5)
+        .frame(height: 34)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
-        .alert("重新命名 Sheet", isPresented: renameBinding) {
-            TextField("Sheet 名稱", text: $renameDraft)
-            Button("取消", role: .cancel) { renamingIndex = nil }
-            Button("確定") {
-                if let index = renamingIndex {
-                    state.renameSheet(index: index, title: renameDraft)
-                }
-                renamingIndex = nil
-            }
+        .onReceive(NotificationCenter.default.publisher(for: .mindBridgeRenameSheet, object: state)) { _ in
+            rename(state.activeSheetIndex)
         }
     }
 
-    private var renameBinding: Binding<Bool> {
-        Binding(get: { renamingIndex != nil },
-                set: { if !$0 { renamingIndex = nil } })
+    private func name(_ index: Int, _ sheet: Sheet) -> String {
+        sheet.title.isEmpty ? "圖面 \(index + 1)" : sheet.title
     }
 
-    private func sheetTab(index: Int, sheet: Sheet) -> some View {
+    private func tab(_ index: Int, _ sheet: Sheet) -> some View {
         let isActive = index == state.activeSheetIndex
-        return Button {
-            state.switchSheet(index: index)
-        } label: {
-            Text(sheet.title.isEmpty ? "Sheet \(index + 1)" : sheet.title)
-                .font(.callout.weight(isActive ? .semibold : .regular))
-                .lineLimit(1)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 7)
-                    .fill(isActive ? Color.accentColor.opacity(0.18)
-                                   : Color.clear))
-                .foregroundStyle(isActive ? Color.accentColor : Color.primary)
-        }
-        .buttonStyle(.borderless)
-        .contextMenu {
-            Button("重新命名…") {
-                renameDraft = sheet.title
-                renamingIndex = index
+        return Text(name(index, sheet))
+            .font(.system(size: 12, weight: isActive ? .semibold : .regular))
+            .foregroundStyle(isActive ? Color.accentColor : .primary)
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .frame(height: 24)
+            .background(isActive ? Color.accentColor.opacity(0.13) : .clear,
+                        in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { rename(index) }
+            .simultaneousGesture(TapGesture().onEnded { state.switchSheet(index: index) })
+            .draggable("mindbridge-sheet:" + sheet.id)
+            .dropDestination(for: String.self) { items, _ in
+                guard let id = items.first?.split(separator: ":").last,
+                      items[0].hasPrefix("mindbridge-sheet:"),
+                      let from = state.workbook.sheets.firstIndex(where: { $0.id == id }) else { return false }
+                state.moveSheet(from: from, to: index)
+                return true
             }
-            Button("複製 Sheet") { state.duplicateSheet(index: index) }
-            Divider()
-            Button("刪除 Sheet", role: .destructive) {
-                state.deleteSheet(index: index)
+            .contextMenu {
+                Button("重新命名") { rename(index) }
+                Button("製作副本") { state.duplicateSheet(index: index) }
+                Divider()
+                Button("往左移") { state.moveSheet(from: index, by: -1) }.disabled(index == 0)
+                Button("往右移") { state.moveSheet(from: index, by: 1) }
+                    .disabled(index == state.workbook.sheets.count - 1)
+                Divider()
+                Button("刪除圖面", role: .destructive) { state.deleteSheet(index: index) }
+                    .disabled(state.workbook.sheets.count <= 1)
             }
-            .disabled(state.workbook.sheets.count <= 1)
-        }
+            .help("點兩下重新命名，拖曳調整順序")
+            .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { state.switchSheet(index: index) }
+    }
+
+    private func field(_ index: Int) -> some View {
+        TextField("圖面名稱", text: $draft)
+            .textFieldStyle(.roundedBorder)
+            .frame(width: 130)
+            .focused($isRenaming)
+            .onSubmit {
+                finish(index)
+                NotificationCenter.default.post(name: .mindBridgeFocusMap, object: nil)
+            }
+            .onExitCommand {
+                renaming = nil
+                NotificationCenter.default.post(name: .mindBridgeFocusMap, object: nil)
+            }
+            .onChange(of: isRenaming) { _, focused in if !focused { finish(index) } }
+    }
+
+    private func rename(_ index: Int) {
+        guard state.workbook.sheets.indices.contains(index) else { return }
+        draft = name(index, state.workbook.sheets[index])
+        renaming = index
+        DispatchQueue.main.async { isRenaming = true }
+    }
+
+    private func finish(_ index: Int) {
+        guard renaming == index else { return }
+        renaming = nil
+        state.renameSheet(index: index, title: draft)
     }
 }

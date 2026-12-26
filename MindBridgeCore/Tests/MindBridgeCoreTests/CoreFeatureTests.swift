@@ -19,7 +19,7 @@ final class ExportImportTests: XCTestCase {
     func testMarkdownExportShape() {
         let markdown = Exporter.markdown(sheet: sampleSheet())
         XCTAssertTrue(markdown.hasPrefix("# 中心 <主題>\n"))
-        XCTAssertTrue(markdown.contains("- Alpha [標籤: 重要, Q1]"))
+        XCTAssertTrue(markdown.contains("- [Alpha](https://example.com/a?x=1&y=2) [標籤: 重要, Q1]"))
         XCTAssertTrue(markdown.contains("  > 備註第一行"))
         XCTAssertTrue(markdown.contains("  - Alpha-1"))
         XCTAssertTrue(markdown.contains("## 自由主題"))
@@ -47,8 +47,8 @@ final class ExportImportTests: XCTestCase {
         let outline = Exporter.plainTextOutline(sheet: sampleSheet())
         let lines = outline.split(separator: "\n").map(String.init)
         XCTAssertEqual(lines.first, "中心 <主題>")
-        XCTAssertTrue(lines.contains("  Alpha"))
-        XCTAssertTrue(lines.contains("    Alpha-1"))
+        XCTAssertTrue(lines.contains("\tAlpha"))
+        XCTAssertTrue(lines.contains("\t\tAlpha-1"))
         XCTAssertTrue(lines.contains("自由主題"))
     }
 
@@ -74,23 +74,6 @@ final class ExportImportTests: XCTestCase {
         XCTAssertTrue(root.children[1].collapsed)
         XCTAssertEqual(root.detachedChildren.map(\.title), ["自由主題"])
         XCTAssertEqual(imported.sheets[1].rootTopic.children.map(\.title), ["子"])
-    }
-
-    func testSVGExportEscapesAndDraws() {
-        var sheet = sampleSheet()
-        sheet.rootTopic.style = TopicStyle(properties: [
-            "svg:fill": .string("#FF0000"), "fo:color": .string("#FFFFFF"),
-        ])
-        let svg = Exporter.svg(sheet: sheet)
-        XCTAssertTrue(svg.hasPrefix("<?xml"))
-        XCTAssertTrue(svg.contains("<svg "))
-        XCTAssertTrue(svg.contains("viewBox="))
-        XCTAssertTrue(svg.contains("<path d=\"M "))
-        XCTAssertTrue(svg.contains("中心 &lt;主題&gt;"))
-        XCTAssertTrue(svg.contains("fill=\"#FF0000\""))
-        XCTAssertTrue(svg.contains("Alpha"))
-        // Collapsed descendant is not drawn.
-        XCTAssertFalse(svg.contains("藏起來"))
     }
 
     func testMarkdownImportHeadingsListsCheckbox() {
@@ -171,43 +154,56 @@ final class ThemeFilterSearchTests: XCTestCase {
         return Sheet(title: "S", rootTopic: root)
     }
 
-    func testSixThemesApply() {
-        XCTAssertEqual(Themes.all.count, 6)
-        XCTAssertEqual(Set(Themes.all.map(\.id)).count, 6)
+    func testThemesColourTheMapWithoutTouchingTopics() {
+        XCTAssertEqual(Set(Themes.all.map(\.id)).count, Themes.all.count)
         for theme in Themes.all {
-            XCTAssertFalse(theme.branchColors.isEmpty)
             let applied = Themes.apply(theme: theme, to: sampleSheet())
-            XCTAssertEqual(applied.rootTopic.style?.fillColor, theme.centralColor)
+            XCTAssertEqual(applied.rootTopic, sampleSheetTopics(applied))
             XCTAssertEqual(applied.themeBackgroundColor, theme.backgroundColor)
-            let branchFills = applied.rootTopic.children.map { $0.style?.fillColor }
-            XCTAssertEqual(branchFills[0], theme.branchColors[0])
-            XCTAssertEqual(branchFills[1], theme.branchColors[1])
-            // Descendant lightened, not identical to the branch colour.
-            let leafFill = applied.rootTopic.children[0].children[0].style?.fillColor
-            XCTAssertNotNil(leafFill)
-            XCTAssertNotEqual(leafFill, theme.branchColors[0])
-            // Free topic continues the palette sequence.
-            XCTAssertEqual(applied.rootTopic.detachedChildren[0].style?.fillColor,
-                           theme.branchColors[3 % theme.branchColors.count])
+            let styles = SheetStyles(sheet: applied)
+            let root = applied.rootTopic
+            XCTAssertEqual(styles[root.id].fill, theme.centralColor.uppercased())
+            XCTAssertEqual(styles[root.children[0].id].fill, theme.branchColors[0].uppercased())
+            XCTAssertEqual(styles[root.children[1].id].fill, theme.branchColors[1].uppercased())
+            // Deeper topics are unfilled but keep their branch's colour.
+            let leaf = styles[root.children[0].children[0].id]
+            XCTAssertNil(leaf.fill)
+            XCTAssertEqual(leaf.branchColor, theme.branchColors[0])
+            XCTAssertNotNil(leaf.textColor)
+            // Free topics have a colour of their own.
+            XCTAssertEqual(styles[root.detachedChildren[0].id].fill,
+                           theme.branchColors.last?.uppercased())
         }
         XCTAssertEqual(Themes.theme(id: "ocean")?.name, "海洋")
         XCTAssertNil(Themes.theme(id: "nope"))
     }
 
+    /// Themes must leave topics alone, so they compare equal to themselves
+    /// without any style.
+    private func sampleSheetTopics(_ sheet: Sheet) -> Topic {
+        var root = sheet.rootTopic
+        root.updateAll { $0.style = nil }
+        return root
+    }
+
     func testCustomPaletteAndStylePreservation() {
         var sheet = sampleSheet()
         sheet.rootTopic.children[0].style = TopicStyle(properties: [
-            "fo:font-family": .string("PingFang TC"),
+            "fo:font-family": .string("PingFang TC"), "svg:fill": .string("#ABCDEF"),
         ])
         let custom = Themes.classic.withBranchColors(["#112233"])
         let applied = sheet.applying(theme: custom)
-        XCTAssertEqual(applied.rootTopic.children[0].style?.fillColor, "#112233")
-        XCTAssertEqual(applied.rootTopic.children[1].style?.fillColor, "#112233")
-        XCTAssertEqual(applied.rootTopic.children[0].style?.fontFamily, "PingFang TC")
+        let styles = SheetStyles(sheet: applied)
+        XCTAssertEqual(styles[applied.rootTopic.children[0].id].fill, "#ABCDEF")
+        XCTAssertEqual(styles[applied.rootTopic.children[0].id].fontFamily, "PingFang TC")
+        XCTAssertEqual(styles[applied.rootTopic.children[1].id].fill, "#112233")
+        let reset = custom.applied(to: sheet, resettingTopics: true)
+        XCTAssertNil(reset.rootTopic.children[0].style?.fillColor)
+        XCTAssertEqual(reset.rootTopic.children[0].style?.fontFamily, "PingFang TC")
         // Empty palette falls back to the central colour, no crash.
-        let empty = Themes.classic.withBranchColors([])
-        XCTAssertEqual(sheet.applying(theme: empty)
-            .rootTopic.children[0].style?.fillColor, Themes.classic.centralColor)
+        let empty = sampleSheet().applying(theme: Themes.classic.withBranchColors([]))
+        XCTAssertEqual(SheetStyles(sheet: empty)[empty.rootTopic.children[0].id].fill,
+                       Themes.classic.centralColor)
     }
 
     func testFilterByLabelAndMarker() {
@@ -220,7 +216,7 @@ final class ThemeFilterSearchTests: XCTestCase {
         ])
         let sheet = Sheet(title: "S", rootTopic: root)
 
-        let byLabel = TopicFilter.byLabel("URGENT") // case-insensitive
+        let byLabel = TopicFilter(labels: ["URGENT"]) // case-insensitive
         XCTAssertEqual(byLabel.matchingIds(in: sheet).count, 2)
         // Visible keeps ancestors of matches but not unmatched siblings.
         let visible = byLabel.visibleIds(in: sheet)
@@ -237,8 +233,8 @@ final class ThemeFilterSearchTests: XCTestCase {
         let either = TopicFilter(labels: ["urgent"], markerIds: ["flag-red"])
         XCTAssertEqual(either.matchingIds(in: sheet).count, 2)
         XCTAssertEqual(TopicFilter().matchingIds(in: sheet).count, 5)
-        XCTAssertEqual(sheet.ancestorIds(of: important.children[0].id),
-                       [root.id, root.children[0].id, important.id])
+        XCTAssertEqual(root.path(to: important.children[0].id)?.map(\.id),
+                       [root.id, root.children[0].id, important.id, important.children[0].id])
     }
 
     func testSearchTitleNoteLabelAndCollapsedAncestors() {
@@ -333,150 +329,19 @@ final class TaskTemplateTests: XCTestCase {
     }
 
     func testTemplates() {
-        XCTAssertEqual(DocumentTemplate.allCases.count, 6)
-        for template in DocumentTemplate.allCases {
-            let workbook = template.makeWorkbook()
-            XCTAssertEqual(workbook.sheets.count, 1, template.name)
-            XCTAssertEqual(workbook.sheets[0].rootTopic.structure,
-                           template.structure, template.name)
-            XCTAssertFalse(workbook.sheets[0].rootTopic.title.isEmpty)
+        XCTAssertEqual(Set(MapTemplate.all.map(\.id)).count, MapTemplate.all.count)
+        for template in MapTemplate.all {
+            XCTAssertTrue(MapTemplate.categories.contains(template.category), template.name)
+            let sheet = template.makeSheet()
+            XCTAssertEqual(sheet.rootTopic.structure, template.structure, template.name)
+            XCTAssertGreaterThan(sheet.rootTopic.children.count, 1, template.name)
+            XCTAssertTrue(sheet.hasTheme, template.name)
         }
-        XCTAssertTrue(DocumentTemplate.blank.makeWorkbook()
-            .sheets[0].rootTopic.children.isEmpty)
-        XCTAssertEqual(DocumentTemplate.fishbone.makeWorkbook()
-            .sheets[0].rootTopic.children.map(\.title),
-            ["人員", "機器", "材料", "方法", "環境"])
-        let project = DocumentTemplate.project.makeWorkbook().sheets[0]
-        XCTAssertFalse(project.allTasks().isEmpty)
-        XCTAssertEqual(Templates.makeWorkbook(.orgChart, title: "公司")
-            .sheets[0].title, "公司")
-    }
-}
-
-final class EditingTests: XCTestCase {
-    private func sampleRoot() -> Topic {
-        Topic(id: "root", title: "根", children: [
-            Topic(id: "a", title: "A", children: [
-                Topic(id: "a1", title: "A1"),
-                Topic(id: "a2", title: "A2"),
-            ]),
-            Topic(id: "b", title: "B", children: [Topic(id: "b1", title: "B1")]),
-            Topic(id: "c", title: "C"),
-        ], detachedChildren: [Topic(id: "free", title: "自由")])
-    }
-
-    func testLookupAndVisibleOrder() {
-        var root = sampleRoot()
-        XCTAssertEqual(TreeEditing.path(to: "a1", in: root)?.map(\.id),
-                       ["root", "a", "a1"])
-        XCTAssertEqual(TreeEditing.parentId(of: "a1", in: root), "a")
-        XCTAssertNil(TreeEditing.parentId(of: "root", in: root))
-        XCTAssertNil(TreeEditing.path(to: "nope", in: root))
-        XCTAssertEqual(TreeEditing.visibleOrder(in: root),
-                       ["root", "a", "a1", "a2", "b", "b1", "c"])
-        root.children[0].collapsed = true
-        XCTAssertEqual(TreeEditing.visibleOrder(in: root),
-                       ["root", "a", "b", "b1", "c"])
-        XCTAssertEqual(TreeEditing.visibleOrder(in: root, includeDetached: true)
-            .last, "free")
-    }
-
-    func testNeighborDirections() {
-        let root = sampleRoot()
-        XCTAssertEqual(TreeEditing.neighbor(of: "a", direction: .down, in: root), "a1")
-        XCTAssertEqual(TreeEditing.neighbor(of: "a1", direction: .up, in: root), "a")
-        XCTAssertEqual(TreeEditing.neighbor(of: "a", direction: .right, in: root), "a1")
-        XCTAssertEqual(TreeEditing.neighbor(of: "a1", direction: .left, in: root), "a")
-        XCTAssertNil(TreeEditing.neighbor(of: "root", direction: .up, in: root))
-        XCTAssertNil(TreeEditing.neighbor(of: "c", direction: .down, in: root)
-            .flatMap { $0 == "free" ? nil : $0 }) // c's next is the free topic
-        XCTAssertNil(TreeEditing.neighbor(of: "nope", direction: .down, in: root))
-    }
-
-    func testInsertChildAndSibling() {
-        let root = sampleRoot()
-        let withChild = TreeEditing.insertingChild(
-            Topic(id: "a0", title: "A0"), under: "a", at: 0, in: root)
-        XCTAssertEqual(withChild?.children[0].children.map(\.id),
-                       ["a0", "a1", "a2"])
-        // Inserting under a collapsed topic expands it.
-        var collapsedRoot = root
-        collapsedRoot.children[0].collapsed = true
-        let expanded = TreeEditing.insertingChild(
-            Topic(title: "新"), under: "a", in: collapsedRoot)
-        XCTAssertEqual(expanded?.children[0].collapsed, false)
-        XCTAssertNil(TreeEditing.insertingChild(Topic(title: "x"),
-                                                under: "nope", in: root))
-
-        let withSibling = TreeEditing.insertingSibling(
-            Topic(id: "a15", title: "A15"), relativeTo: "a1", in: root)
-        XCTAssertEqual(withSibling?.children[0].children.map(\.id),
-                       ["a1", "a15", "a2"])
-        let before = TreeEditing.insertingSibling(
-            Topic(id: "pre", title: "前"), relativeTo: "b", after: false, in: root)
-        XCTAssertEqual(before?.children.map(\.id), ["a", "pre", "b", "c"])
-        XCTAssertNil(TreeEditing.insertingSibling(Topic(title: "x"),
-                                                  relativeTo: "root", in: root))
-    }
-
-    func testDeleteMoveIndentOutdent() {
-        let root = sampleRoot()
-        XCTAssertNil(TreeEditing.deleting("root", in: root))
-        XCTAssertEqual(TreeEditing.deleting("a", in: root)?.children.map(\.id),
-                       ["b", "c"])
-        XCTAssertEqual(TreeEditing.deleting("free", in: root)?.detachedChildren
-            .count, 0)
-
-        let moved = TreeEditing.moving("a1", toParent: "b", at: 0, in: root)
-        XCTAssertEqual(moved?.children[1].children.map(\.id), ["a1", "b1"])
-        XCTAssertNil(TreeEditing.moving("a", toParent: "a1", in: root)) // descendant
-        XCTAssertNil(TreeEditing.moving("root", toParent: "b", in: root))
-        XCTAssertNil(TreeEditing.moving("a1", toParent: "nope", in: root))
-        // Free topic attaches when moved under a normal topic.
-        let attached = TreeEditing.moving("free", toParent: "c", in: root)
-        XCTAssertEqual(attached?.detachedChildren.count, 0)
-        XCTAssertEqual(attached?.children[2].children.map(\.id), ["free"])
-
-        let indented = TreeEditing.indenting("b", in: root)
-        XCTAssertEqual(indented?.children.map(\.id), ["a", "c"])
-        XCTAssertEqual(indented?.children[0].children.map(\.id), ["a1", "a2", "b"])
-        XCTAssertNil(TreeEditing.indenting("a", in: root)) // no previous sibling
-
-        let outdented = TreeEditing.outdenting("a1", in: root)
-        XCTAssertEqual(outdented?.children.map(\.id), ["a", "a1", "b", "c"])
-        XCTAssertEqual(outdented?.children[0].children.map(\.id), ["a2"])
-        XCTAssertNil(TreeEditing.outdenting("a", in: root)) // parent is root
-    }
-
-    func testDuplicateFreshIds() {
-        var a = sampleRoot().children[0]
-        a.children[0].topicLink = TopicLink(targetTopicId: "a2")
-        var root = sampleRoot()
-        root.children[0] = a
-        let result = TreeEditing.duplicating("a", in: root)
-        XCTAssertNotNil(result)
-        let (newRoot, duplicateId) = result!
-        XCTAssertEqual(newRoot.children.count, 4)
-        XCTAssertEqual(newRoot.children[1].id, duplicateId)
-        XCTAssertNotEqual(duplicateId, "a")
-        let copy = newRoot.children[1]
-        XCTAssertEqual(copy.title, "A")
-        XCTAssertEqual(copy.children.map(\.title), ["A1", "A2"])
-        // All ids in the copy are fresh and internal links remapped.
-        var copyIds: Set<String> = []
-        copy.walk { copyIds.insert($0.id) }
-        XCTAssertTrue(copyIds.isDisjoint(with: ["a", "a1", "a2"]))
-        XCTAssertEqual(copy.children[0].topicLink?.targetTopicId,
-                       copy.children[1].id)
-        XCTAssertNil(TreeEditing.duplicating("root", in: root))
-    }
-
-    func testUpdating() {
-        let root = sampleRoot()
-        let renamed = TreeEditing.updating("b1", in: root) { $0.title = "改名" }
-        XCTAssertEqual(renamed?.children[1].children[0].title, "改名")
-        XCTAssertNil(TreeEditing.updating("nope", in: root) { $0.title = "x" })
-        // Original value untouched.
-        XCTAssertEqual(root.children[1].children[0].title, "B1")
+        let fishbone = MapTemplate.all.first { $0.name == "魚骨圖" }!.makeSheet().rootTopic
+        XCTAssertEqual(fishbone.children.map(\.title), ["人員", "機器", "材料", "方法", "環境", "量測"])
+        XCTAssertEqual(fishbone.children[0].children.map(\.title), ["訓練不足", "人力不足"])
+        let matrix = MapTemplate.all.first { $0.name == "矩陣圖" }!.makeSheet().rootTopic
+        XCTAssertEqual(matrix.children[0].children[0].labels.map(\.title), ["成本"])
+        XCTAssertEqual(matrix.children[0].children[0].title, "低")
     }
 }
