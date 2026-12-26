@@ -12,16 +12,21 @@ public enum ImportError: Error, Equatable {
 ///
 /// Markdown rules:
 /// - `#`…`######` headings nest by level (first `#` is normally the root);
-/// - `-`/`*`/`+`/numbered list items nest by indentation (2 spaces or one
-///   tab per level) under the current heading;
+/// - `-`/`*`/`+`/numbered list items nest by indentation under the
+///   current heading;
 /// - `- [x]` / `- [ ]` checkboxes become task progress 100 / 0;
+/// - a table becomes one topic per row, named by its first cell, with the
+///   other cells as `欄名：內容` below it;
 /// - `> …` blockquotes and stray paragraph lines attach as the previous
-///   topic's note; a trailing `[標籤: a, b]` suffix becomes labels
-///   (the form `Exporter.markdown` writes);
+///   topic's note;
+/// - the first link of a title becomes the topic's link; bold, code and
+///   other inline marks are removed, `<br>` is a line break;
+/// - trailing `[標籤: a, b]` and `[任務: …]`, the forms
+///   `Exporter.markdown` writes, become labels and task fields;
 /// - if the document has several top-level items they are wrapped in a
 ///   synthetic root titled `sheetTitle ?? "匯入文件"`.
-/// Depth jumps are clamped, blank lines and code fences are skipped, so
-/// hand-written outlines import without strict formatting.
+/// Blank lines, rules and code fences are skipped, so hand-written
+/// outlines import without strict formatting.
 ///
 /// OPML rules: nested `<outline text="…">` elements become the topic
 /// tree (`_note` → note, `url` → hyperlink, `mindbridgeLabels` → labels,
@@ -39,14 +44,34 @@ public enum Importer {
         let builder = TopicTreeBuilder()
         var headingDepth = -1          // depth of the most recent heading
         var inCodeFence = false
+        /// List items rank below every heading.
+        let listDepth = 10
 
-        for rawLine in text.components(separatedBy: .newlines) {
+        let lines = OfficeXML.clean(text).replacingOccurrences(of: "\u{FEFF}", with: "")
+            .components(separatedBy: "\n")
+        var tableHeader: [String]?
+        for (index, rawLine) in lines.enumerated() {
             let line = rawLine.replacingOccurrences(of: "\t", with: "  ")
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("```") { inCodeFence.toggle(); continue }
-            if trimmed.isEmpty { continue }
             if inCodeFence {
-                builder.appendNote(trimmed)
+                if !trimmed.isEmpty { builder.appendNote(trimmed) }
+                continue
+            }
+            // Table
+            if let header = tableHeader {
+                if isTableRule(trimmed) { continue }
+                if trimmed.contains("|") {
+                    let indent = line.prefix(while: { $0 == " " }).count
+                    builder.addRow(tableCells(trimmed), header: header, depth: listDepth + (indent + 1) / 2)
+                    continue
+                }
+                tableHeader = nil
+            } else if trimmed.contains("|"), index + 1 < lines.count, isTableRule(lines[index + 1]) {
+                tableHeader = tableCells(trimmed)
+                continue
+            }
+            if trimmed.isEmpty || trimmed.range(of: "^([-*_])( *\\1){2,}$", options: .regularExpression) != nil {
                 continue
             }
             // Heading
@@ -54,8 +79,8 @@ public enum Importer {
                 let hashes = trimmed.prefix(while: { $0 == "#" }).count
                 let rest = trimmed.dropFirst(hashes)
                 if hashes <= 6, rest.hasPrefix(" ") || rest.isEmpty {
-                    let title = rest.trimmingCharacters(in: .whitespaces)
-                        .trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+                    let title = rest.replacingOccurrences(of: "\\s#+$", with: "", options: .regularExpression)
+                        .trimmingCharacters(in: .whitespaces)
                     if !title.isEmpty {
                         headingDepth = hashes - 1
                         builder.add(title: title, depth: headingDepth)
@@ -63,17 +88,15 @@ public enum Importer {
                     }
                 }
             }
-            // Blockquote -> note on the previous topic
-            if trimmed.hasPrefix(">") {
-                let note = trimmed.dropFirst()
-                    .trimmingCharacters(in: .whitespaces)
-                builder.appendNote(note)
+            // Blockquote -> note on the previous topic, spacing included
+            if trimmed.hasPrefix(">"), let mark = rawLine.firstIndex(of: ">") {
+                let quote = rawLine[rawLine.index(after: mark)...]
+                builder.appendNote(MarkdownInline(String(quote.hasPrefix(" ") ? quote.dropFirst() : quote)).note)
                 continue
             }
             // List item
             if let item = parseListItem(line) {
-                let depth = headingDepth + 1 + item.indentLevel
-                builder.add(title: item.title, depth: depth,
+                builder.add(title: item.title, depth: listDepth + item.indentLevel,
                             checkbox: item.checkbox)
                 continue
             }
@@ -83,12 +106,26 @@ public enum Importer {
                 headingDepth = 0
                 builder.add(title: trimmed, depth: 0)
             } else {
-                builder.appendNote(trimmed)
+                builder.appendNote(MarkdownInline(trimmed).note)
             }
         }
 
         let root = builder.makeRoot(fallbackTitle: sheetTitle ?? "匯入文件")
         return Sheet(title: sheetTitle ?? root.title, rootTopic: root)
+    }
+
+    /// The line between the header and the rows of a table: `| --- | :-: |`.
+    private static func isTableRule(_ line: String) -> Bool {
+        line.contains("|") && line.contains("-") && line.range(of: "^\\s*\\|?(\\s*:?-+:?\\s*\\|)*\\s*(:?-+:?)?\\s*$",
+                                         options: .regularExpression) != nil
+    }
+
+    private static func tableCells(_ line: String) -> [String] {
+        var cells = line.replacingOccurrences(of: "\\|", with: "&#124;").components(separatedBy: "|")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        if cells.first == "" { cells.removeFirst() }
+        if cells.last == "" { cells.removeLast() }
+        return cells
     }
 
     private struct ListItem {
@@ -186,17 +223,61 @@ public enum Importer {
     }
 }
 
+// MARK: - Markdown inline text
+
+/// One line of Markdown as plain text and what was marked up in it.
+private struct MarkdownInline {
+    private(set) var text = ""
+    /// The text with the address after every link.
+    private(set) var note = ""
+    private(set) var href: String?
+    /// `<a id="…">`: where links within the document lead.
+    private(set) var anchors: [String] = []
+
+    init(_ markdown: String) {
+        guard let parsed = try? AttributedString(
+            markdown: markdown, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else {
+            text = markdown
+            note = markdown
+            return
+        }
+        for run in parsed.runs {
+            var part = String(parsed[run.range].characters)
+            if run.inlinePresentationIntent?.contains(.inlineHTML) == true {
+                if let id = part.range(of: "(?<=<a (id|name)=\")[^\"]+", options: .regularExpression) {
+                    anchors.append(String(part[id]))
+                }
+                part = part.replacingOccurrences(of: "<br */?>", with: "\n",
+                                                 options: [.regularExpression, .caseInsensitive])
+                    .replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
+            }
+            text += part
+            note += part
+            guard let link = run.link else { continue }
+            // URL escapes 路徑; keep the address as it was written.
+            let address = link.absoluteString, readable = address.removingPercentEncoding ?? address
+            let written = !markdown.contains(address) && markdown.contains(readable) ? readable : address
+            if !written.hasSuffix(part) { note += "（\(written)）" }
+            // An address in the middle of a title is part of the title.
+            let isBare = !markdown.contains("](") && !markdown.contains("<\(part)>")
+            if !isBare || part == markdown { href = href ?? written }
+        }
+    }
+}
+
 // MARK: - Markdown tree builder
 
 /// Mutable builder so value-type Topics can be assembled from a flat
-/// (depth, title) stream. A virtual root at depth -1 collects top-level
-/// items; `makeRoot` unwraps it when there is exactly one.
+/// (depth, title) stream. A virtual root collects top-level items;
+/// `makeRoot` unwraps it when there is exactly one.
 private final class TopicTreeBuilder {
     final class Node {
+        let id = Topic.makeId()
         var title: String
+        var href: String?
         var labels: [String] = []
         var noteLines: [String] = []
-        var checkbox: Bool?
+        var task = TaskInfo()
         var children: [Node] = []
         init(title: String) { self.title = title }
     }
@@ -204,35 +285,69 @@ private final class TopicTreeBuilder {
     private let virtualRoot = Node(title: "")
     private var stack: [(depth: Int, node: Node)] = []
     private var lastNode: Node?
+    private var anchors: [String: Node] = [:]
     var isEmpty: Bool { lastNode == nil }
 
-    func add(title rawTitle: String, depth rawDepth: Int, checkbox: Bool? = nil) {
-        var title = rawTitle
-        var labels: [String] = []
-        // Trailing [標籤: a, b] suffix written by Exporter.markdown.
-        if title.hasSuffix("]"), let open = title.range(of: "[標籤:") {
-            let inside = title[open.upperBound..<title.index(before: title.endIndex)]
-            labels = inside.split(separator: ",")
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { !$0.isEmpty }
-            title = String(title[..<open.lowerBound])
-                .trimmingCharacters(in: .whitespaces)
+    /// Goes below the closest earlier item of a smaller depth.
+    func add(title rawTitle: String, depth: Int, checkbox: Bool? = nil) {
+        let node = Node(title: rawTitle)
+        node.task.progress = checkbox.map { $0 ? 100 : 0 }
+        // Trailing [標籤: a, b] and [任務: …] written by Exporter.markdown.
+        while let range = node.title.range(of: "(^|\\s)\\[(標籤|任務):(\\\\.|[^\\]\\\\])*\\]$", options: .regularExpression) {
+            let suffix = node.title[range].trimmingCharacters(in: .whitespaces).dropFirst(4).dropLast()
+            let values = suffix.split(separator: ",")
+                .map { MarkdownInline($0.trimmingCharacters(in: .whitespaces)).text }.filter { !$0.isEmpty }
+            if node.title[range].contains("[標籤:") {
+                node.labels = values
+            } else {
+                values.forEach { Self.read(field: $0, into: &node.task) }
+            }
+            node.title = String(node.title[..<range.lowerBound])
         }
-        let node = Node(title: title)
-        node.labels = labels
-        node.checkbox = checkbox
-        // Clamp depth jumps: at most one level deeper than the previous.
-        let maxDepth = (stack.last?.depth ?? -1) + 1
-        let depth = max(0, min(rawDepth, maxDepth))
+        let title = MarkdownInline(node.title)
+        node.title = title.text.trimmingCharacters(in: .whitespaces)
+        node.href = title.href
+        for anchor in title.anchors { anchors[anchor] = node }
+
         while let top = stack.last, top.depth >= depth { stack.removeLast() }
-        let parent = stack.last?.node ?? virtualRoot
-        parent.children.append(node)
+        (stack.last?.node ?? virtualRoot).children.append(node)
         stack.append((depth: depth, node: node))
         lastNode = node
     }
 
+    func addRow(_ cells: [String], header: [String], depth: Int) {
+        guard let name = cells.firstIndex(where: { !$0.isEmpty }) else { return }
+        add(title: cells[name], depth: depth)
+        let row = lastNode
+        for (index, cell) in cells.enumerated() where !cell.isEmpty && index != name {
+            let column = index < header.count ? header[index] : ""
+            add(title: column.isEmpty ? cell : "\(column)：\(cell)", depth: depth + 1)
+        }
+        lastNode = row
+    }
+
+    private static func read(field: String, into task: inout TaskInfo) {
+        let parts = field.split(separator: " ", maxSplits: 1).map(String.init)
+        let value = parts.count > 1 ? parts[1] : ""
+        func day() -> Date? {
+            let numbers = value.split(separator: "-").compactMap { Int($0) }
+            guard numbers.count == 3 else { return nil }
+            return Calendar(identifier: .gregorian).date(
+                from: DateComponents(year: numbers[0], month: numbers[1], day: numbers[2]))
+        }
+        switch parts[0] {
+        case "優先級": task.priority = Int(value).flatMap { TaskInfo.priorityRange.contains($0) ? $0 : nil }
+        case "進度": task.progress = Int(value.dropLast()).map { min(100, max(0, $0)) }
+        case "開始": task.startDate = day()
+        case "截止": task.dueDate = day()
+        case "負責人": task.assignee = value
+        case "里程碑": task.isMilestone = true
+        default: break
+        }
+    }
+
     func appendNote(_ line: String) {
-        guard let lastNode, !line.isEmpty else { return }
+        guard let lastNode, !line.isEmpty || !lastNode.noteLines.isEmpty else { return }
         lastNode.noteLines.append(line)
     }
 
@@ -246,15 +361,19 @@ private final class TopicTreeBuilder {
     }
 
     private func makeTopic(_ node: Node) -> Topic {
+        // A link within the document that leads to no topic is useless.
+        let href = node.href.flatMap { href in
+            href.hasPrefix("#") ? anchors[String(href.dropFirst())].map { "xmind:#\($0.id)" } : href
+        }
+        let note = node.noteLines.joined(separator: "\n").trimmingCharacters(in: .newlines)
         var topic = Topic(
+            id: node.id,
             title: node.title,
             children: node.children.map(makeTopic),
             labels: node.labels.map { Label(title: $0) },
-            note: node.noteLines.isEmpty
-                ? nil : Note(plainText: node.noteLines.joined(separator: "\n")))
-        if let checkbox = node.checkbox {
-            topic.taskInfo = TaskInfo(progress: checkbox ? 100 : 0)
-        }
+            note: note.isEmpty ? nil : Note(plainText: note),
+            href: href)
+        if !node.task.isEmpty { topic.taskInfo = node.task }
         return topic
     }
 }

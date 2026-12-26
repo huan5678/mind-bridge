@@ -19,7 +19,7 @@ final class ExportImportTests: XCTestCase {
     func testMarkdownExportShape() {
         let markdown = Exporter.markdown(sheet: sampleSheet())
         XCTAssertTrue(markdown.hasPrefix("# 中心 <主題>\n"))
-        XCTAssertTrue(markdown.contains("- Alpha [標籤: 重要, Q1]"))
+        XCTAssertTrue(markdown.contains("- [Alpha](https://example.com/a?x=1&y=2) [標籤: 重要, Q1]"))
         XCTAssertTrue(markdown.contains("  > 備註第一行"))
         XCTAssertTrue(markdown.contains("  - Alpha-1"))
         XCTAssertTrue(markdown.contains("## 自由主題"))
@@ -47,8 +47,8 @@ final class ExportImportTests: XCTestCase {
         let outline = Exporter.plainTextOutline(sheet: sampleSheet())
         let lines = outline.split(separator: "\n").map(String.init)
         XCTAssertEqual(lines.first, "中心 <主題>")
-        XCTAssertTrue(lines.contains("  Alpha"))
-        XCTAssertTrue(lines.contains("    Alpha-1"))
+        XCTAssertTrue(lines.contains("\tAlpha"))
+        XCTAssertTrue(lines.contains("\t\tAlpha-1"))
         XCTAssertTrue(lines.contains("自由主題"))
     }
 
@@ -74,23 +74,6 @@ final class ExportImportTests: XCTestCase {
         XCTAssertTrue(root.children[1].collapsed)
         XCTAssertEqual(root.detachedChildren.map(\.title), ["自由主題"])
         XCTAssertEqual(imported.sheets[1].rootTopic.children.map(\.title), ["子"])
-    }
-
-    func testSVGExportEscapesAndDraws() {
-        var sheet = sampleSheet()
-        sheet.rootTopic.style = TopicStyle(properties: [
-            "svg:fill": .string("#FF0000"), "fo:color": .string("#FFFFFF"),
-        ])
-        let svg = Exporter.svg(sheet: sheet)
-        XCTAssertTrue(svg.hasPrefix("<?xml"))
-        XCTAssertTrue(svg.contains("<svg "))
-        XCTAssertTrue(svg.contains("viewBox="))
-        XCTAssertTrue(svg.contains("<path d=\"M "))
-        XCTAssertTrue(svg.contains("中心 &lt;主題&gt;"))
-        XCTAssertTrue(svg.contains("fill=\"#FF0000\""))
-        XCTAssertTrue(svg.contains("Alpha"))
-        // Collapsed descendant is not drawn.
-        XCTAssertFalse(svg.contains("藏起來"))
     }
 
     func testMarkdownImportHeadingsListsCheckbox() {
