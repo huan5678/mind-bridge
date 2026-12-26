@@ -19,6 +19,16 @@ public enum ZipError: Error, Equatable {
 /// while the core stays dependency-free and testable on Linux.
 public protocol ArchiveReading: Sendable {
     func readEntries(from data: Data) throws -> [ZipEntry]
+    /// Read a single entry by name without inflating the rest of the
+    /// archive (used for package thumbnails on the home screen).
+    /// Returns nil when the archive has no such entry.
+    func readEntry(named name: String, from data: Data) throws -> Data?
+}
+
+extension ArchiveReading {
+    public func readEntry(named name: String, from data: Data) throws -> Data? {
+        try readEntries(from: data).first(where: { $0.name == name })?.data
+    }
 }
 public protocol ArchiveWriting: Sendable {
     func writeEntries(_ entries: [ZipEntry]) throws -> Data
@@ -34,6 +44,30 @@ public struct PureSwiftZip: ArchiveReading, ArchiveWriting {
 
     public func readEntries(from data: Data) throws -> [ZipEntry] {
         let bytes = [UInt8](data)
+        return try centralDirectory(in: bytes).map { entry in
+            ZipEntry(name: entry.name, data: try payload(of: entry, in: bytes))
+        }
+    }
+
+    /// Selective read: parses the central directory, then inflates only
+    /// the matching entry. Other entries are never decompressed, so a
+    /// corrupt or huge sibling entry does not affect the result.
+    public func readEntry(named name: String, from data: Data) throws -> Data? {
+        let bytes = [UInt8](data)
+        guard let entry = try centralDirectory(in: bytes)
+            .first(where: { $0.name == name }) else { return nil }
+        return try payload(of: entry, in: bytes)
+    }
+
+    private struct CentralEntry {
+        var name: String
+        var method: UInt16
+        var expectedCRC: UInt32
+        var compressedSize: Int
+        var localOffset: Int
+    }
+
+    private func centralDirectory(in bytes: [UInt8]) throws -> [CentralEntry] {
         guard bytes.count >= 22 else { throw ZipError.notAZipArchive }
         // Find End Of Central Directory record (scan from the end).
         var eocd: Int? = nil
@@ -54,49 +88,57 @@ public struct PureSwiftZip: ArchiveReading, ArchiveWriting {
         }
         let entryCount = u16(eocdOffset + 10)
         var cursor = u32(eocdOffset + 16) // central directory offset
-        var entries: [ZipEntry] = []
+        var entries: [CentralEntry] = []
         for _ in 0..<entryCount {
             guard cursor + 46 <= bytes.count,
                   bytes[cursor] == 0x50, bytes[cursor + 1] == 0x4B,
                   bytes[cursor + 2] == 0x01, bytes[cursor + 3] == 0x02
             else { throw ZipError.truncated }
-            let method = UInt16(u16(cursor + 10))
-            let expectedCRC = UInt32(u32(cursor + 16))
-            let compressedSize = u32(cursor + 20)
             let nameLength = u16(cursor + 28)
             let extraLength = u16(cursor + 30)
             let commentLength = u16(cursor + 32)
-            let localOffset = u32(cursor + 42)
             let nameStart = cursor + 46
             guard nameStart + nameLength <= bytes.count else { throw ZipError.truncated }
             let name = String(bytes: bytes[nameStart..<(nameStart + nameLength)], encoding: .utf8) ?? ""
+            entries.append(CentralEntry(
+                name: name,
+                method: UInt16(u16(cursor + 10)),
+                expectedCRC: UInt32(u32(cursor + 16)),
+                compressedSize: u32(cursor + 20),
+                localOffset: u32(cursor + 42)))
             cursor = nameStart + nameLength + extraLength + commentLength
-
-            // Local header: skip to data.
-            guard localOffset + 30 <= bytes.count,
-                  bytes[localOffset] == 0x50, bytes[localOffset + 1] == 0x4B,
-                  bytes[localOffset + 2] == 0x03, bytes[localOffset + 3] == 0x04
-            else { throw ZipError.truncated }
-            let localNameLength = u16(localOffset + 26)
-            let localExtraLength = u16(localOffset + 28)
-            let dataStart = localOffset + 30 + localNameLength + localExtraLength
-            guard dataStart + compressedSize <= bytes.count else { throw ZipError.truncated }
-            let compressed = Array(bytes[dataStart..<(dataStart + compressedSize)])
-            let payload: [UInt8]
-            switch method {
-            case 0:
-                payload = compressed
-            case 8:
-                payload = try Inflate.decompress(compressed)
-            default:
-                throw ZipError.unsupportedCompressionMethod(method, entry: name)
-            }
-            guard CRC32.checksum(payload) == expectedCRC else {
-                throw ZipError.crcMismatch(entry: name)
-            }
-            entries.append(ZipEntry(name: name, data: Data(payload)))
         }
         return entries
+    }
+
+    private func payload(of entry: CentralEntry, in bytes: [UInt8]) throws -> Data {
+        func u16(_ offset: Int) -> Int { Int(bytes[offset]) | Int(bytes[offset + 1]) << 8 }
+        // Local header: skip to data.
+        let localOffset = entry.localOffset
+        guard localOffset + 30 <= bytes.count,
+              bytes[localOffset] == 0x50, bytes[localOffset + 1] == 0x4B,
+              bytes[localOffset + 2] == 0x03, bytes[localOffset + 3] == 0x04
+        else { throw ZipError.truncated }
+        let localNameLength = u16(localOffset + 26)
+        let localExtraLength = u16(localOffset + 28)
+        let dataStart = localOffset + 30 + localNameLength + localExtraLength
+        guard dataStart + entry.compressedSize <= bytes.count else {
+            throw ZipError.truncated
+        }
+        let compressed = Array(bytes[dataStart..<(dataStart + entry.compressedSize)])
+        let payload: [UInt8]
+        switch entry.method {
+        case 0:
+            payload = compressed
+        case 8:
+            payload = try Inflate.decompress(compressed)
+        default:
+            throw ZipError.unsupportedCompressionMethod(entry.method, entry: entry.name)
+        }
+        guard CRC32.checksum(payload) == entry.expectedCRC else {
+            throw ZipError.crcMismatch(entry: entry.name)
+        }
+        return Data(payload)
     }
 
     // MARK: Writing (stored, no compression)
@@ -187,6 +229,9 @@ public enum CRC32 {
 
 /// RFC 1951 DEFLATE decompression (raw stream, as used inside ZIP).
 enum Inflate {
+    /// Files come from anywhere; a few KB can unpack to gigabytes.
+    static let maximumSize = 512 * 1024 * 1024
+
     static func decompress(_ input: [UInt8]) throws -> [UInt8] {
         var reader = BitReader(bytes: input)
         var output: [UInt8] = []
@@ -245,7 +290,8 @@ enum Inflate {
                 if distanceExtra[distanceSymbol] > 0 {
                     distance += try reader.bits(distanceExtra[distanceSymbol])
                 }
-                guard distance <= output.count else { throw ZipError.corruptDeflateStream }
+                guard distance <= output.count, output.count < maximumSize
+                else { throw ZipError.corruptDeflateStream }
                 var copyIndex = output.count - distance
                 for _ in 0..<length {
                     output.append(output[copyIndex])
