@@ -19,7 +19,11 @@ final class LayoutFeatureTests: XCTestCase {
         let frames = Array(result.frames.values)
         for i in frames.indices {
             for j in frames.indices where j > i {
-                XCTAssertFalse(frames[i].intersects(frames[j]),
+                // Table cells share edges, so allow for rounding there.
+                let a = frames[i], b = frames[j]
+                let overlapX = min(a.maxX, b.maxX) - max(a.minX, b.minX)
+                let overlapY = min(a.maxY, b.maxY) - max(a.minY, b.minY)
+                XCTAssertFalse(overlapX > 0.001 && overlapY > 0.001,
                                "frames \(i) and \(j) overlap", file: file, line: line)
             }
         }
@@ -34,48 +38,72 @@ final class LayoutFeatureTests: XCTestCase {
 
     // MARK: Timeline
 
-    func testTimelineAlternatesAboveBelowAxis() {
-        let children = (0..<6).map { branch("事件\($0)", children: 1) }
-        let result = layout(structuredRoot(.timeline, children: children))
-        // Order along the axis is preserved, sides alternate.
-        let centers = children.map { result.frames[$0.id]!.center }
-        XCTAssertEqual(centers.map(\.x), centers.map(\.x).sorted())
-        for (index, center) in centers.enumerated() {
-            if index % 2 == 0 {
-                XCTAssertLessThan(center.y, 0, "child \(index) should be above")
-            } else {
-                XCTAssertGreaterThan(center.y, 0, "child \(index) should be below")
+    func testTimelineBranchesSitOnAxisWithChildrenAlternating() {
+        let children = (0..<6).map { branch("事件\($0)", children: 2) }
+        let root = structuredRoot(.timeline, children: children)
+        let result = layout(root)
+        let frames = children.map { result.frames[$0.id]! }
+        XCTAssertEqual(frames.map(\.minX), frames.map(\.minX).sorted())
+        for (index, frame) in frames.enumerated() {
+            XCTAssertEqual(frame.center.y, 0, accuracy: 0.001)
+            for child in children[index].children {
+                let y = result.frames[child.id]!.center.y
+                XCTAssertEqual(y < 0, index % 2 == 0, "children of \(index)")
             }
+            // First child reads above the second on both sides.
+            XCTAssertLessThan(result.frames[children[index].children[0].id]!.minY,
+                              result.frames[children[index].children[1].id]!.minY)
         }
-        let stems = result.connectors.filter { $0.kind == .axisStem }
-        XCTAssertEqual(stems.count, 6)
-        for stem in stems {
-            XCTAssertEqual(stem.start.y, 0, accuracy: 0.001)
+        // The axis is unbroken: root -> branch 0 -> branch 1 -> …
+        let axis = result.connectors.filter { $0.kind == .axisStem }
+        XCTAssertEqual(axis.count, 6)
+        var x = result.frames[root.id]!.maxX
+        for (piece, frame) in zip(axis, frames) {
+            XCTAssertEqual(piece.start.x, x, accuracy: 0.001)
+            XCTAssertEqual(piece.end.x, frame.minX, accuracy: 0.001)
+            XCTAssertEqual(piece.start.y, 0, accuracy: 0.001)
+            XCTAssertEqual(piece.end.y, 0, accuracy: 0.001)
+            x = frame.maxX
         }
-        XCTAssertEqual(result.frames.count, 1 + 6 + 6)
         assertNoOverlaps(result)
     }
 
     // MARK: Fishbone
 
-    func testFishboneHeadRightDiagonalBonesAlternate() {
-        let children = ["人", "機", "料", "法", "環"].map { branch($0, children: 2) }
+    func testFishboneHeadLeftWithSpineAndPairedBones() {
+        var children = ["人", "機", "料", "法", "環"].map { branch($0, children: 2) }
+        // Callouts must neither break the bones nor sit on the spine.
+        children[0].callouts = [Topic(id: "above", title: "標註")]
+        children[1].callouts = [Topic(id: "below", title: "標註")]
         let root = structuredRoot(.fishbone, children: children)
         let result = layout(root)
+        XCTAssertLessThan(result.frames["above"]!.maxY, result.frames[children[0].id]!.minY)
+        XCTAssertGreaterThan(result.frames["below"]!.minY, result.frames[children[1].id]!.maxY)
         let head = result.frames[root.id]!
-        for child in children {
-            XCTAssertLessThan(result.frames[child.id]!.maxX, head.minX)
+        for (index, child) in children.enumerated() {
+            let frame = result.frames[child.id]!
+            XCTAssertGreaterThan(frame.minX, head.maxX)
+            XCTAssertEqual(frame.center.y < 0, index % 2 == 0)
         }
-        let centers = children.map { result.frames[$0.id]!.center }
-        XCTAssertEqual(centers.map(\.x), centers.map(\.x).sorted())
-        for (index, center) in centers.enumerated() {
-            XCTAssertEqual(center.y < 0, index % 2 == 0)
-        }
-        let bones = result.connectors.filter { $0.kind == .diagonal }
+        let spine = result.connectors.filter { $0.fromId == $0.toId }
+        XCTAssertEqual(spine.count, 1)
+        XCTAssertEqual(spine[0].start.x, head.maxX, accuracy: 0.001)
+        let bones = result.connectors.filter { $0.fromId == root.id && $0.kind == .diagonal }
         XCTAssertEqual(bones.count, 5)
         for bone in bones {
             XCTAssertEqual(bone.start.y, 0, accuracy: 0.001)
-            XCTAssertGreaterThan(bone.start.x, bone.end.x) // leans to head
+            XCTAssertLessThan(bone.start.x, bone.end.x) // leans away from the head
+            XCTAssertLessThan(bone.start.x, spine[0].end.x)
+        }
+        // Children hang off their own bone, between spine and branch.
+        for (bone, child) in zip(bones, children) {
+            for grandchild in child.children {
+                let line = result.connectors.first { $0.toId == grandchild.id }!
+                let onBone = bone.start.x + (bone.end.x - bone.start.x)
+                    * (line.start.y / bone.end.y)
+                XCTAssertEqual(line.start.x, onBone, accuracy: 0.001)
+                XCTAssertGreaterThan(result.frames[grandchild.id]!.minX, line.start.x)
+            }
         }
         assertNoOverlaps(result)
     }
@@ -100,71 +128,48 @@ final class LayoutFeatureTests: XCTestCase {
         for grandchild in grandchildren {
             XCTAssertEqual(result.frames[grandchild.id]!.minX, grandchildX,
                            accuracy: 0.001)
-            XCTAssertGreaterThan(grandchildX, result.frames[a.id]!.maxX)
+            XCTAssertEqual(grandchildX, result.frames[a.id]!.maxX, accuracy: 0.001)
         }
         let greatX = result.frames[a.children[0].children[0].id]!.minX
         XCTAssertEqual(greatX,
                        result.frames[b.children[0].children[0].id]!.minX,
                        accuracy: 0.001)
         XCTAssertGreaterThan(greatX, grandchildX)
-        // Rows: all of A's subtree above all of B's subtree.
-        func maxY(_ topic: Topic) -> Double {
-            var value = -Double.infinity
-            topic.walk { value = max(value, result.frames[$0.id]!.maxY) }
-            return value
-        }
-        func minY(_ topic: Topic) -> Double {
-            var value = Double.infinity
-            topic.walk { value = min(value, result.frames[$0.id]!.minY) }
-            return value
-        }
-        XCTAssertLessThan(maxY(a), minY(b))
-        XCTAssertTrue(result.connectors.allSatisfy { $0.kind == .elbow })
+        // Every topic is a cell and the cells tile the table: no gaps.
+        XCTAssertEqual(result.cellTopicIds, Set(result.frames.keys))
+        XCTAssertTrue(result.connectors.isEmpty)
+        XCTAssertEqual(result.frames[a.id]!.maxY, result.frames[b.id]!.minY, accuracy: 0.001)
+        let area = result.frames.values.reduce(0) { $0 + $1.size.width * $1.size.height }
+        XCTAssertEqual(area, result.bounds.size.width * result.bounds.size.height,
+                       accuracy: 0.01)
         assertNoOverlaps(result)
     }
 
     // MARK: Matrix
 
-    func testMatrixGridArrangement() {
-        let children = (0..<6).map { Topic(title: "格\($0)") }
+    func testMatrixTitleRowThenOneRowPerBranch() {
+        let children = [branch("A", children: 3), branch("B", children: 1),
+                        Topic(title: "C")]
         let root = structuredRoot(.matrix, children: children)
         let result = layout(root)
-        let frames = children.map { result.frames[$0.id]! }
-        // 3 columns x 2 rows: first row shares y, x increases; second row below.
-        XCTAssertEqual(frames[0].minY, frames[1].minY, accuracy: 0.001)
-        XCTAssertEqual(frames[1].minY, frames[2].minY, accuracy: 0.001)
-        XCTAssertLessThan(frames[0].minX, frames[1].minX)
-        XCTAssertLessThan(frames[1].minX, frames[2].minX)
-        XCTAssertGreaterThan(frames[3].minY, frames[0].maxY)
-        XCTAssertEqual(frames[3].minX, frames[0].minX, accuracy: 0.001)
-        // Root above the grid.
-        XCTAssertLessThan(result.frames[root.id]!.maxY, frames[0].minY)
-        assertNoOverlaps(result)
-    }
-
-    func testMatrixWithSubtreesAlignsCells() {
-        let children = [branch("A", children: 3), branch("B", children: 1),
-                        branch("C", children: 2), branch("D", children: 1)]
-        let result = layout(structuredRoot(.matrix, children: children))
-        // 2x2 grid: subtree blocks in a row share the cell top edge
-        // (branch roots sit at their own subtree's vertical centre),
-        // and the second row starts below the first row's blocks.
-        func blockTop(_ topic: Topic) -> Double {
-            var value = Double.infinity
-            topic.walk { value = min(value, result.frames[$0.id]!.minY) }
-            return value
+        let title = result.frames[root.id]!
+        XCTAssertEqual(title.size.width, result.bounds.size.width, accuracy: 0.001)
+        XCTAssertEqual(result.cellTopicIds, Set([root.id] + children.map(\.id)))
+        XCTAssertEqual(result.tableBoxes.count, 3)
+        var y = title.maxY
+        for (child, box) in zip(children, result.tableBoxes) {
+            let label = result.frames[child.id]!
+            XCTAssertEqual(label.minX, title.minX, accuracy: 0.001)
+            XCTAssertEqual(label.minY, y, accuracy: 0.001)
+            XCTAssertEqual(box.minX, label.maxX, accuracy: 0.001)
+            XCTAssertEqual(box.maxX, title.maxX, accuracy: 0.001)
+            for grandchild in child.children {
+                let frame = result.frames[grandchild.id]!
+                XCTAssertTrue(frame.minX > box.minX && frame.maxX < box.maxX
+                              && frame.minY > box.minY && frame.maxY < box.maxY)
+            }
+            y = label.maxY
         }
-        func blockBottom(_ topic: Topic) -> Double {
-            var value = -Double.infinity
-            topic.walk { value = max(value, result.frames[$0.id]!.maxY) }
-            return value
-        }
-        XCTAssertEqual(blockTop(children[0]), blockTop(children[1]),
-                       accuracy: 0.001)
-        XCTAssertGreaterThan(blockTop(children[2]),
-                             max(blockBottom(children[0]),
-                                 blockBottom(children[1])))
-        XCTAssertEqual(result.frames.count, 1 + 4 + 7)
         assertNoOverlaps(result)
     }
 
@@ -182,22 +187,64 @@ final class LayoutFeatureTests: XCTestCase {
         assertNoOverlaps(brace)
     }
 
-    func testTreeElbowConnectorsWithVerticalSpine() {
-        let children = [branch("A", children: 2), branch("B", children: 2)]
-        let root = structuredRoot(.tree, children: children)
+    func testBraceIsTwoHalvesAroundTheGroup() {
+        let children = (0..<3).map { Topic(title: "項\($0)") }
+        let root = structuredRoot(.brace, children: children)
         let result = layout(root)
-        XCTAssertFalse(result.connectors.isEmpty)
+        XCTAssertEqual(result.connectors.map(\.toId), [children[0].id, children[2].id])
+        XCTAssertEqual(result.connectors[0].start, result.connectors[1].start)
+        XCTAssertEqual(result.connectors[0].end.y, result.frames[children[0].id]!.center.y,
+                       accuracy: 0.001)
+        XCTAssertEqual(result.connectors[1].end.y, result.frames[children[2].id]!.center.y,
+                       accuracy: 0.001)
+    }
+
+    func testTreeIsAnIndentedListBelowTheParent() {
+        let children = [branch("A", children: 2), branch("B", children: 2)]
+        let result = layout(structuredRoot(.tree, children: children))
+        XCTAssertEqual(result.connectors.count, 6)
         for connector in result.connectors {
             XCTAssertEqual(connector.kind, .elbow)
-            XCTAssertEqual(connector.control1.x, connector.control2.x,
-                           accuracy: 0.001)
             let parent = result.frames[connector.fromId]!
             let child = result.frames[connector.toId]!
-            XCTAssertGreaterThan(child.minX, parent.maxX)
-            XCTAssertGreaterThan(connector.control1.x, parent.maxX)
-            XCTAssertLessThan(connector.control1.x, child.minX)
+            XCTAssertGreaterThan(child.minY, parent.maxY)
+            XCTAssertGreaterThan(child.minX, parent.minX)
+            XCTAssertEqual(connector.start.y, parent.maxY, accuracy: 0.001)
+            XCTAssertEqual(connector.end.x, child.minX, accuracy: 0.001)
         }
         assertNoOverlaps(result)
+    }
+
+    // MARK: Every structure
+
+    /// Guards the bug where every structure was drawn as the same map.
+    func testEachStructureLooksDifferentAndKeepsRootInPlace() {
+        let children = (0..<4).map { branch("分支\($0)", children: 2) }
+        var drawings: [String: StructureType] = [:]
+        for structure in StructureType.allCases {
+            let root = structuredRoot(structure, children: children)
+            let result = layout(root)
+            XCTAssertEqual(result.frames.count, 1 + 4 + 8, "\(structure)")
+            XCTAssertEqual(result.frames[root.id]!.center.x, 0, accuracy: 0.001)
+            XCTAssertEqual(result.frames[root.id]!.center.y, 0, accuracy: 0.001)
+            assertNoOverlaps(result)
+            let drawing = children.map { "\(result.frames[$0.id]!)" }.joined()
+            XCTAssertNil(drawings[drawing], "\(structure) looks like another structure")
+            drawings[drawing] = structure
+        }
+    }
+
+    func testElbowPathGoesThroughItsCorners() {
+        let connector = Connector(
+            fromId: "a", toId: "b", start: LayoutPoint(x: 0, y: 0),
+            control1: LayoutPoint(x: 0, y: 50), control2: LayoutPoint(x: 0, y: 50),
+            end: LayoutPoint(x: 40, y: 50), kind: .elbow)
+        XCTAssertEqual(connector.pathElements, [
+            .move(LayoutPoint(x: 0, y: 0)), .line(LayoutPoint(x: 0, y: 42)),
+            .curve(LayoutPoint(x: 8, y: 50), control1: LayoutPoint(x: 0, y: 50),
+                   control2: LayoutPoint(x: 0, y: 50)),
+            .line(LayoutPoint(x: 40, y: 50)),
+        ])
     }
 
     // MARK: Mixed structures + collapsing in new structures

@@ -171,43 +171,56 @@ final class ThemeFilterSearchTests: XCTestCase {
         return Sheet(title: "S", rootTopic: root)
     }
 
-    func testSixThemesApply() {
-        XCTAssertEqual(Themes.all.count, 6)
-        XCTAssertEqual(Set(Themes.all.map(\.id)).count, 6)
+    func testThemesColourTheMapWithoutTouchingTopics() {
+        XCTAssertEqual(Set(Themes.all.map(\.id)).count, Themes.all.count)
         for theme in Themes.all {
-            XCTAssertFalse(theme.branchColors.isEmpty)
             let applied = Themes.apply(theme: theme, to: sampleSheet())
-            XCTAssertEqual(applied.rootTopic.style?.fillColor, theme.centralColor)
+            XCTAssertEqual(applied.rootTopic, sampleSheetTopics(applied))
             XCTAssertEqual(applied.themeBackgroundColor, theme.backgroundColor)
-            let branchFills = applied.rootTopic.children.map { $0.style?.fillColor }
-            XCTAssertEqual(branchFills[0], theme.branchColors[0])
-            XCTAssertEqual(branchFills[1], theme.branchColors[1])
-            // Descendant lightened, not identical to the branch colour.
-            let leafFill = applied.rootTopic.children[0].children[0].style?.fillColor
-            XCTAssertNotNil(leafFill)
-            XCTAssertNotEqual(leafFill, theme.branchColors[0])
-            // Free topic continues the palette sequence.
-            XCTAssertEqual(applied.rootTopic.detachedChildren[0].style?.fillColor,
-                           theme.branchColors[3 % theme.branchColors.count])
+            let styles = SheetStyles(sheet: applied)
+            let root = applied.rootTopic
+            XCTAssertEqual(styles[root.id].fill, theme.centralColor.uppercased())
+            XCTAssertEqual(styles[root.children[0].id].fill, theme.branchColors[0].uppercased())
+            XCTAssertEqual(styles[root.children[1].id].fill, theme.branchColors[1].uppercased())
+            // Deeper topics are unfilled but keep their branch's colour.
+            let leaf = styles[root.children[0].children[0].id]
+            XCTAssertNil(leaf.fill)
+            XCTAssertEqual(leaf.branchColor, theme.branchColors[0])
+            XCTAssertNotNil(leaf.textColor)
+            // Free topics have a colour of their own.
+            XCTAssertEqual(styles[root.detachedChildren[0].id].fill,
+                           theme.branchColors.last?.uppercased())
         }
         XCTAssertEqual(Themes.theme(id: "ocean")?.name, "海洋")
         XCTAssertNil(Themes.theme(id: "nope"))
     }
 
+    /// Themes must leave topics alone, so they compare equal to themselves
+    /// without any style.
+    private func sampleSheetTopics(_ sheet: Sheet) -> Topic {
+        var root = sheet.rootTopic
+        root.updateAll { $0.style = nil }
+        return root
+    }
+
     func testCustomPaletteAndStylePreservation() {
         var sheet = sampleSheet()
         sheet.rootTopic.children[0].style = TopicStyle(properties: [
-            "fo:font-family": .string("PingFang TC"),
+            "fo:font-family": .string("PingFang TC"), "svg:fill": .string("#ABCDEF"),
         ])
         let custom = Themes.classic.withBranchColors(["#112233"])
         let applied = sheet.applying(theme: custom)
-        XCTAssertEqual(applied.rootTopic.children[0].style?.fillColor, "#112233")
-        XCTAssertEqual(applied.rootTopic.children[1].style?.fillColor, "#112233")
-        XCTAssertEqual(applied.rootTopic.children[0].style?.fontFamily, "PingFang TC")
+        let styles = SheetStyles(sheet: applied)
+        XCTAssertEqual(styles[applied.rootTopic.children[0].id].fill, "#ABCDEF")
+        XCTAssertEqual(styles[applied.rootTopic.children[0].id].fontFamily, "PingFang TC")
+        XCTAssertEqual(styles[applied.rootTopic.children[1].id].fill, "#112233")
+        let reset = custom.applied(to: sheet, resettingTopics: true)
+        XCTAssertNil(reset.rootTopic.children[0].style?.fillColor)
+        XCTAssertEqual(reset.rootTopic.children[0].style?.fontFamily, "PingFang TC")
         // Empty palette falls back to the central colour, no crash.
-        let empty = Themes.classic.withBranchColors([])
-        XCTAssertEqual(sheet.applying(theme: empty)
-            .rootTopic.children[0].style?.fillColor, Themes.classic.centralColor)
+        let empty = sampleSheet().applying(theme: Themes.classic.withBranchColors([]))
+        XCTAssertEqual(SheetStyles(sheet: empty)[empty.rootTopic.children[0].id].fill,
+                       Themes.classic.centralColor)
     }
 
     func testFilterByLabelAndMarker() {

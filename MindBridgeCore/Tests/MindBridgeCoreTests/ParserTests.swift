@@ -101,6 +101,14 @@ final class ParserTests: XCTestCase {
         XCTAssertEqual(StructureType(structureClass: "org.xmind.ui.tree.right"), .tree)
         XCTAssertEqual(StructureType(structureClass: "org.xmind.ui.timeline.horizontal"), .timeline)
         XCTAssertEqual(StructureType(structureClass: "org.xmind.ui.fishbone.leftHeaded"), .fishbone)
+        XCTAssertEqual(StructureType(structureClass: "org.xmind.ui.treetable"), .treeTable)
+        XCTAssertEqual(StructureType(structureClass: "org.xmind.ui.spreadsheet"), .matrix)
+        // Written ids must be ones Xmind knows (it has no "tree-table" / "matrix").
+        XCTAssertEqual(StructureType.treeTable.defaultStructureClass, "org.xmind.ui.treetable")
+        XCTAssertEqual(StructureType.matrix.defaultStructureClass, "org.xmind.ui.spreadsheet")
+        for type in StructureType.allCases {
+            XCTAssertEqual(StructureType(structureClass: type.defaultStructureClass), type)
+        }
         XCTAssertEqual(StructureType.allCases.count, 9)
     }
 }
