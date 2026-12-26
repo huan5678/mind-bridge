@@ -86,7 +86,7 @@ public enum TopicSearch {
             }
             let childCollapsed = topic.collapsed
                 ? collapsedAncestors + [topic.id] : collapsedAncestors
-            for child in topic.children + topic.detachedChildren {
+            for child in topic.allChildren {
                 visit(child, path: path + [topic.title],
                       pathIds: pathIds + [topic.id],
                       collapsedAncestors: childCollapsed)
