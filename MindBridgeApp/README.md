@@ -1,10 +1,10 @@
 # MindBridge App（macOS SwiftUI）
 
-復刻 XMind 核心體驗的 Mac 心智圖桌面應用：讀寫 `.xmind`（新版 content.json＋舊版 content.xml）、9 種結構、浮動工具膠囊＋右側檢視器＋底部 Sheet 列（wireframe 24 畫面對應功能）。
+MindBridge 的 app 層：畫布、檢視器、大綱、甘特圖、簡報與裝置端 AI。檔案讀寫、版面計算與匯出入在同層的 `../MindBridgeCore`（SwiftPM 本地 package，已在 `project.yml` 宣告相依）。
 
-## 在 Mac 上建置
+## 建置
 
-需求：macOS 14+、Xcode 15+、XcodeGen（`brew install xcodegen`）。
+需求：macOS 14 以上才能執行；建置需要 Xcode 26 以上（裝置端 AI 用到 macOS 26 SDK 的 FoundationModels），目前以 Xcode 27.3 建置；另需 XcodeGen（`brew install xcodegen`）。
 
 ```bash
 cd MindBridgeApp
@@ -12,32 +12,36 @@ xcodegen generate
 open MindBridge.xcodeproj
 ```
 
-在 Xcode 選 MindBridge scheme 直接 Run。第一次建置前請確認：
-- Signing & Capabilities：選你的 Team（bundle id 目前 `com.mindbridge.app` 為 placeholder，可改）。
-- AppIcon 目前是空的 asset catalog 佔位（無圖檔），可之後補圖，不影響建置。
-- 無 entitlements（未開 App Sandbox）；要上 Mac App Store 前需加 sandbox＋user-selected files 權限。
+在 Xcode 選 MindBridge scheme，於 Signing & Capabilities 選自己的 Team 後 Run。
 
-核心邏輯在同層 `../MindBridgeCore`（SwiftPM 本地 package，XcodeGen 已宣告相依）。
-核心測試可在任何平台跑：`cd ../MindBridgeCore && swift test`（49 測試）。
+- `MindBridge.xcodeproj` 與 `Info.plist` 由 `project.yml` 產生，不進版控；要改設定請改 `project.yml`。
+- 新增或刪除原始碼檔案後要重跑 `xcodegen generate`。
 
-## 功能對照（wireframe 24 畫面）
+## 程式碼位置
 
-主畫布/節點編輯/右鍵選單/工具膠囊/檢視器四分頁/9 結構/關聯線外框概要/搜尋/開啟拖放/新建範本/匯出（PNG/PDF/Markdown/OPML/SVG/.xmind/列印）/偏好設定/空狀態/摺疊/多 Sheet/小地圖縮放/復原自動儲存/快捷鍵一覽/自由主題＋對齊輔助線/主題連結/整圖配色主題/標籤篩選/快速輸入，另加大綱模式、Markdown/OPML 匯入、任務欄位（優先級/進度/起訖，節點徽章顯示）。
+| 資料夾 | 內容 |
+|---|---|
+| `Canvas/` | 畫布、主題節點、行內編輯、工具膠囊、圖面列 |
+| `Panels/` | 檢視器、大綱、搜尋、匯出、公式、密碼、範本、偏好設定 |
+| `Gantt/` | 甘特圖 |
+| `Present/` | 簡報、專注模式、腦力激盪 |
+| `AI/` | 裝置端 AI（執行時需 macOS 26 以上並開啟 Apple Intelligence） |
+| `Home/` | 入口頁 |
+| `Document/`、`State/` | 文件讀寫、編輯狀態與復原 |
+| `Support/` | 文字量測、連線、公式與縮圖繪製、偏好儲存 |
 
-下一期（未做）：甘特檢視（任務欄位已備）、AI 生成/擴展、Pitch 演說模式、即時協作/雲端、手繪風格、Zones、插圖貼圖庫、Office 匯出、快捷鍵自訂錄製。
+逐項功能狀態見 [`FEATURE-COMPARISON.md`](../FEATURE-COMPARISON.md)。
 
-## 已知未驗證清單（重要）
+## 目前狀態
 
-本專案在 Linux 上開發，**App 層未經 Xcode 編譯**：21 個 Swift 檔通過 `swiftc -parse` 語法檢查、跨檔 API 已人工對齊，但型別檢查與執行行為未驗證。首次建置可能出現：
-- Double/CGFloat 混算、SwiftUI API 簽名差異（onKeyPress、MagnifyGesture、@FocusedObject、openWindow in Commands）
-- Tab 鍵焦點攔截、節點 tap/drag/雙擊手勢競合、⌘滾輪 monitor 範圍
-- 多視窗時選單通知（匯出/搜尋/快速輸入）可能同時觸發多個視窗
-- 儲存狀態 isDirty 為啟發式，實際落盤靠 DocumentGroup autosave
-- 概要主題位置不隨分支自動跟隨；匯出圖不繪外框/概要/標籤文字
-- 真實 XMind 檔案 roundtrip 尚未驗證（樣本為自行產生）
+0.1.0 已發布，支援 Apple 晶片與 Intel，有 Developer ID 簽章並通過 Apple 公證。
 
-SWIFT_VERSION 設 5.0 以減少嚴格並發錯誤量；穩定後可升 6.0。
+尚未驗證：
+- 注音輸入與觸控板手感
+- 在 Office 開啟匯出的 Word、Excel、PowerPoint 檔
+- 在 Intel Mac 上實際執行
+- 用 macOS 視窗分頁同時開多個檔案
 
-## 編譯錯誤回報方式
-
-把 Xcode 的錯誤截圖或複製錯誤訊息（檔案＋行號＋訊息）傳回來即可，會逐一修正並回推。建議先修到能 Run，再用真實 .xmind 檔案測：開啟→編輯→存檔→用 XMind 開啟確認。
+上架 Mac App Store 前還要處理：
+- bundle id `com.mindbridge.app` 是暫定值
+- 沒有 entitlements，未開啟 App Sandbox
