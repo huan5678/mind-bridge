@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Task fields of a topic; the Gantt chart shows the same data.
 struct TaskPanel: View {
+    @Environment(\.colorScheme) private var scheme
     @ObservedObject var state: DocumentState
     let topic: Topic
     @State private var isChoosing = false
@@ -81,6 +82,7 @@ struct TaskPanel: View {
                     if targets.contains($0.id) { $0.taskInfo.dependencies.append(TaskDependency(topicId: id)) }
                 }
             }
+            .preferredColorScheme(scheme)
         }
         HStack {
             Button("在甘特圖中顯示") { state.viewMode = .gantt }

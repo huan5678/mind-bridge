@@ -4,6 +4,7 @@ import SwiftUI
 /// Settings of the whole sheet, in the order Xmind has them. Everything
 /// here is saved with the sheet except the canvas pattern.
 struct SheetPanel: View {
+    @Environment(\.colorScheme) private var scheme
     @ObservedObject var state: DocumentState
     @AppStorage(Prefs.canvasBackground.key)
     private var canvasBackground = Prefs.canvasBackground.defaultValue
@@ -109,6 +110,7 @@ struct SheetPanel: View {
                 }
                 state.applyTheme(saved, resettingTopics: resetsTopics)
             }
+            .preferredColorScheme(scheme)
         }
         .sheet(item: $namedStyle) { style in
             StyleNameView(style: style) { saved in
@@ -120,6 +122,7 @@ struct SheetPanel: View {
                     Prefs.customStyles.append(saved)
                 }
             }
+            .preferredColorScheme(scheme)
         }
     }
 

@@ -4,6 +4,7 @@ import SwiftUI
 /// What a topic carries besides its text: labels, markers, stickers,
 /// note, link, image.
 struct ContentPanel: View {
+    @Environment(\.colorScheme) private var scheme
     @ObservedObject var state: DocumentState
     let topic: Topic
     @State private var newLabel = ""
@@ -157,6 +158,7 @@ struct ContentPanel: View {
             TopicChooser(state: state, excluding: topic.id) { id in
                 state.updateSelected("連到主題", for: topic.id) { $0.topicLink = TopicLink(targetTopicId: id) }
             }
+            .preferredColorScheme(scheme)
         }
     }
 

@@ -11,6 +11,7 @@ struct EquationEditor: View {
     @State private var picture: (latex: String, picture: EquationRenderer.Picture)?
     @State private var problem: String?
     @State private var renderer = EquationRenderer()
+    @FocusState private var isFocused: Bool
     private let isNew: Bool
 
     /// Stands for what is still to be filled in.
@@ -48,6 +49,7 @@ struct EquationEditor: View {
             palette
             TextEditor(text: $latex)
                 .font(.system(size: 14, design: .monospaced))
+                .focused($isFocused)
                 .scrollContentBackground(.hidden)
                 .padding(6)
                 .frame(height: 84)
@@ -67,6 +69,7 @@ struct EquationEditor: View {
         }
         .padding(20)
         .frame(width: 560)
+        .onAppear { isFocused = true }
         .task(id: latex) { await render() }
     }
 

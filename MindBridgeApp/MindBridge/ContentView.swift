@@ -81,7 +81,9 @@ struct ContentView: View {
                 layout: LayoutEngine().layout(sheet: first, measurer: CoreTextMeasurer(sheet: first)),
                 entries: state.workbook.extraEntries))
         }
-        .sheet(item: $sheet, content: dialog)
+        // Every dialog is told its window's scheme: left to itself, it can
+        // come in that of another window that is open.
+        .sheet(item: $sheet) { dialog($0).preferredColorScheme(scheme) }
         .onReceive(NotificationCenter.default.publisher(for: .mindBridgeShow, object: state)) { note in
             if let wanted = note.userInfo?["sheet"] as? DocumentSheet { sheet = wanted }
             else {

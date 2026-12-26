@@ -30,6 +30,7 @@ struct HomeView: View {
     static let windowIdentifier = "mindbridge.home"
 
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.colorScheme) private var scheme
     @State private var recents: [RecentItem] = []
     @State private var showTemplates = false
     @State private var showGenerate = false
@@ -77,9 +78,11 @@ struct HomeView: View {
                 showTemplates = false
                 openNewDocument(workbook)
             }
+            .preferredColorScheme(scheme)
         }
         .sheet(isPresented: $showGenerate) {
             AIGenerateView(onCreate: { openNewDocument($0) }, isPresented: $showGenerate)
+                .preferredColorScheme(scheme)
         }
     }
 
