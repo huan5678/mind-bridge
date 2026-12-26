@@ -1,77 +1,154 @@
-import Foundation
-import SwiftUI
 import AppKit
 import MindBridgeCore
+import SwiftUI
 
-
-enum ViewMode {
-    case canvas
-    case outline
+enum ViewMode: CaseIterable {
+    case canvas, outline, gantt
 }
 
-/// Central editing state for one document window. All model mutations go
-/// through `mutate(_:_:)` so undo snapshots and dirty tracking stay in
-/// one place. Members are internal (same module as Panels); the set below
-/// is the contract Panels code against.
+enum InspectorTab: String, CaseIterable {
+    case style = "樣式", content = "內容", task = "任務", ai = "AI", sheet = "圖面"
+
+    @MainActor static let offered = allCases.filter { $0 != .ai || AIAssistant.isOffered }
+}
+
+/// Fields of the inspector that a command can go straight to.
+enum ContentField { case label, note, link }
+
+/// Something on the canvas that is not a topic.
+enum CanvasMark: Equatable {
+    case relationship(String)
+    case boundary(ownerId: String, id: String)
+}
+
+/// Central editing state of one document window. Every change to the
+/// workbook goes through `mutate(_:_:)`, which records undo and
+/// invalidates the layout. The editing commands are in DocumentEditing.
 @MainActor
 final class DocumentState: ObservableObject {
-    @Published var workbook: Workbook
-    @Published var activeSheetIndex: Int
-    @Published var selectedTopicId: String?
+    @Published private(set) var workbook: Workbook { didSet { document?.update(workbookForSaving) } }
+    @Published private(set) var activeSheetIndex: Int { didSet { document?.update(workbookForSaving) } }
+    /// The topic the inspector shows and commands start from.
+    @Published private(set) var selectedTopicId: String? {
+        didSet { if (oldValue == nil) != (selectedTopicId == nil) { followSelection() } }
+    }
+    /// Further topics of a multiple selection.
+    @Published private(set) var extraSelection: Set<String> = []
+    @Published private(set) var selectedMark: CanvasMark? {
+        didSet { if (oldValue == nil) != (selectedMark == nil) { followSelection() } }
+    }
     @Published var editingTopicId: String?
-    @Published var scale: CGFloat = 1
-    @Published var offset: CGSize = .zero
-    @Published var inspectorVisible: Bool = true
-    @Published var viewMode: ViewMode = .canvas
-    @Published var searchQuery: String = ""
+    @Published var scale: CGFloat = 1 { didSet { if scale != oldValue { fitLimit = nil } } }
+    @Published var offset: CGSize = .zero { didSet { if offset != oldValue { fitLimit = nil } } }
+    /// Largest zoom of the fit in effect; nil once the user moved the map.
+    private var fitLimit: CGFloat?
+    @Published var inspectorVisible = true
+    /// Follows the selection: 圖面 is there while nothing is selected.
+    @Published private(set) var inspectorTab = InspectorTab.style
+    /// Field to put the cursor in; the content panel takes it from here.
+    @Published var wantedField: ContentField?
+    /// The selected topic was clicked rather than reached by keyboard.
+    @Published var showsQuickBar = false
+    @Published var viewMode: ViewMode = .canvas {
+        willSet { if newValue != viewMode { finishEditing() } }
+    }
+    @Published var isZen = false
+    /// Only this branch is shown (僅顯示此分支).
+    @Published private(set) var focusedBranchId: String?
+    @Published var isSearching = false
+    @Published var searchQuery = ""
     @Published var searchHitIds: [String] = []
-    @Published var currentHitIndex: Int = 0
-    @Published var filterLabel: String?
-    @Published var filterMarker: String?
-    @Published var isDirty: Bool = false
-
-    // Extras beyond the contract (canvas/menu plumbing).
+    /// Hits whose title has the text; notes and labels are only found.
+    @Published private(set) var replaceableHitIds: Set<String> = []
+    @Published var currentHitIndex = 0
+    @Published var replaces = false
+    @Published var searchesCase = false
+    @Published var searchesAllSheets = false
+    @Published var filter = TopicFilter()
     @Published var pendingRelationshipFromId: String?
-    @Published var viewportSize: CGSize = CGSize(width: 1000, height: 700)
-    var clipboardTopic: Topic?
+    @Published var viewportSize = CGSize(width: 1000, height: 700)
+    /// Style picked up by 複製樣式.
+    @Published var copiedStyle: TopicStyle?
 
+    /// Last topic reached with ⇧ and an arrow key.
+    var extensionHead: String?
+    /// The key press that started editing a topic, for its text field.
+    var keyForEditor: NSEvent?
+    /// Text view of the title being edited; it takes formatting of a part.
+    weak var titleEditor: TitleTextView?
+    /// Width being dragged, shown before it is stored.
+    private var draftWidth: (id: String, width: Double)?
+
+    /// Told about every change; see MindBridgeDocument.
+    weak var document: MindBridgeDocument?
     /// Injected by ContentView from the SwiftUI environment.
     var undoManager: UndoManager?
 
-    private var revision = 0
-    private var cachedLayout: LayoutResult?
-    private var cachedRevision = -1
-    private var cachedSheetIndex = -1
+    private(set) var revision = 0
+    /// Goes up with every undo and redo: a title editor closed by one must
+    /// not write its text over what came back.
+    private(set) var restoreCount = 0
+    /// Folded branches opened to show a search hit or link target. Only
+    /// on screen: looking for something must not change the file.
+    @Published private(set) var peeked: Set<String> = []
+    private var splits: [String: MindMapSplit] = [:]
+    private var cached: (revision: Int, sheetIndex: Int, focus: String?, background: String?, peeked: Set<String>,
+                         layout: LayoutResult, styles: SheetStyles, sheet: Sheet)?
+    /// Background chosen in ZEN mode, over the theme's.
+    @Published var zenBackground: String?
 
     init(workbook: Workbook) {
         self.workbook = workbook
-        if let activeId = workbook.activeSheetId,
-           let index = workbook.sheets.firstIndex(where: { $0.id == activeId }) {
-            self.activeSheetIndex = index
-        } else {
-            self.activeSheetIndex = 0
-        }
-        self.selectedTopicId = workbook.sheets.first?.rootTopic.id
+        activeSheetIndex = workbook.sheets.firstIndex { $0.id == workbook.activeSheetId } ?? 0
+        selectedTopicId = workbook.sheets[activeSheetIndex].rootTopic.id
     }
 
     // MARK: Derived model
 
-    var sheet: Sheet {
-        let index = min(max(activeSheetIndex, 0), max(workbook.sheets.count - 1, 0))
-        return workbook.sheets[index]
+    var sheet: Sheet { workbook.sheets[activeSheetIndex] }
+
+    private func derived() -> (layout: LayoutResult, styles: SheetStyles, sheet: Sheet) {
+        let background = isZen ? zenBackground : nil
+        if let cached, cached.revision == revision, cached.sheetIndex == activeSheetIndex,
+           cached.focus == focusedBranchId, cached.background == background, cached.peeked == peeked {
+            return (cached.layout, cached.styles, cached.sheet)
+        }
+        var shown = background.map(sheet.withBackground) ?? sheet
+        for id in peeked { shown.rootTopic.update(id: id) { $0.collapsed = false } }
+        let styles = SheetStyles(sheet: shown)
+        var visible = shown
+        if let focusedBranchId, let branch = shown.rootTopic.find(id: focusedBranchId) {
+            visible.rootTopic = branch
+            visible.rootTopic.collapsed = false
+            visible.rootTopic.structureClass = branch.structureClass
+                ?? sheet.effectiveStructure(of: branch.id).defaultStructureClass
+        }
+        if let draftWidth {
+            visible.rootTopic.update(id: draftWidth.id) {
+                $0.rawFields["customWidth"] = .number(draftWidth.width)
+            }
+        }
+        let layout = LayoutEngine(keeping: splits).layout(
+            sheet: visible, measurer: CoreTextMeasurer(styles: styles))
+        splits.merge(layout.splits) { _, new in new }
+        cached = (revision, activeSheetIndex, focusedBranchId, background, peeked, layout, styles, shown)
+        return (layout, styles, shown)
     }
 
-    var layout: LayoutResult {
-        if let cachedLayout, cachedRevision == revision,
-           cachedSheetIndex == activeSheetIndex {
-            return cachedLayout
-        }
-        let result = LayoutEngine().layout(sheet: sheet, measurer: CoreTextMeasurer())
-        cachedLayout = result
-        cachedRevision = revision
-        cachedSheetIndex = activeSheetIndex
-        return result
+    var layout: LayoutResult { derived().layout }
+
+    /// Measure again after a display setting changed.
+    func relayout() {
+        revision += 1
+        objectWillChange.send()
     }
+    var styles: SheetStyles { derived().styles }
+    /// The sheet with the colours it is shown in.
+    var shownSheet: Sheet { derived().sheet }
+
+    /// The topic drawn in the middle: the sheet's root, or the root of
+    /// the branch being focused on.
+    var visibleRootId: String { focusedBranchId ?? sheet.rootTopic.id }
 
     func topic(_ id: String) -> Topic? {
         if let found = sheet.rootTopic.find(id: id) { return found }
@@ -93,44 +170,98 @@ final class DocumentState: ObservableObject {
         var workbook: Workbook
         var activeSheetIndex: Int
         var selectedTopicId: String?
+        var extraSelection: Set<String>
+        var focusedBranchId: String?
+    }
+
+    private var snapshot: Snapshot {
+        Snapshot(workbook: workbook, activeSheetIndex: activeSheetIndex,
+                 selectedTopicId: selectedTopicId, extraSelection: extraSelection,
+                 focusedBranchId: focusedBranchId)
     }
 
     func mutate(_ label: String, _ change: (inout Workbook) -> Void) {
-        let before = Snapshot(workbook: workbook,
-                              activeSheetIndex: activeSheetIndex,
-                              selectedTopicId: selectedTopicId)
-        change(&workbook)
-        revision += 1
-        isDirty = true
-        if let selectedTopicId, topic(selectedTopicId) == nil {
-            self.selectedTopicId = sheet.rootTopic.id
+        let before = snapshot
+        var changed = workbook
+        change(&changed)
+        guard changed != before.workbook else { return }
+        keepSides(&changed)
+        workbook = changed
+        // Deeper than files can be read again (see JSONCodec).
+        if workbook.sheets.contains(where: { $0.rootTopic.isDeeper(than: Topic.maxDepth) }),
+           !before.workbook.sheets.contains(where: { $0.rootTopic.isDeeper(than: Topic.maxDepth) }) {
+            workbook = before.workbook
+            NSSound.beep()
+            return
         }
-        registerUndo(snapshot: before, label: label)
+        revision += 1
+        dropStaleSelection()
+        registerUndo(before, label: label)
     }
 
-    private func registerUndo(snapshot: Snapshot, label: String) {
+    /// In an unbalanced map branches stay on their side when others come
+    /// and go; the file says how many are on the right.
+    private func keepSides(_ workbook: inout Workbook) {
+        guard let index = workbook.sheets.firstIndex(where: { $0.id == sheet.id }) else { return }
+        let root = workbook.sheets[index].rootTopic, ids = root.children.map(\.id)
+        guard root.isUnbalancedMap, let split = splits[root.id], split.childIds != ids else { return }
+        workbook.sheets[index].rootTopic.storedRightNumber = split.updated(for: ids)
+    }
+
+    /// Structure of a map; how its branches are divided goes along only
+    /// into an unbalanced one, the others work it out themselves.
+    func changeStructure(of topicId: String, in sheet: inout Sheet, to structureClass: String) {
+        sheet.rootTopic.update(id: topicId) {
+            $0.structureClass = structureClass
+            if $0.isUnbalancedMap, let split = splits[topicId] { $0.storedRightNumber = split.count }
+        }
+        splits[topicId] = nil
+    }
+
+    /// Change the active sheet as one undo step.
+    func mutateSheet(_ label: String, _ change: (inout Sheet) -> Void) {
+        let index = activeSheetIndex
+        mutate(label) { change(&$0.sheets[index]) }
+    }
+
+    private func registerUndo(_ snapshot: Snapshot, label: String) {
         guard let undoManager else { return }
         undoManager.registerUndo(withTarget: self) { target in
-            MainActor.assumeIsolated {
-                target.restore(snapshot, label: label)
-            }
+            MainActor.assumeIsolated { target.restore(snapshot, label: label) }
         }
         undoManager.setActionName(label)
     }
 
     private func restore(_ snapshot: Snapshot, label: String) {
-        // Registering the inverse here is what populates the redo stack.
-        let current = Snapshot(workbook: workbook,
-                               activeSheetIndex: activeSheetIndex,
-                               selectedTopicId: selectedTopicId)
-        registerUndo(snapshot: current, label: label)
+        restoreCount += 1
+        // Registering the inverse here is what fills the redo stack.
+        registerUndo(self.snapshot, label: label)
         workbook = snapshot.workbook
-        activeSheetIndex = min(snapshot.activeSheetIndex,
-                               max(workbook.sheets.count - 1, 0))
+        activeSheetIndex = snapshot.activeSheetIndex
+        focusedBranchId = snapshot.focusedBranchId
         selectedTopicId = snapshot.selectedTopicId
+        extraSelection = snapshot.extraSelection
         editingTopicId = nil
         revision += 1
-        isDirty = true
+        dropStaleSelection()
+        if !searchQuery.isEmpty { performSearch(reveals: false) }
+    }
+
+    private func dropStaleSelection() {
+        activeSheetIndex = min(activeSheetIndex, workbook.sheets.count - 1)
+        if let id = focusedBranchId, sheet.rootTopic.find(id: id) == nil { focusedBranchId = nil }
+        if let id = selectedTopicId, sheet.rootTopic.find(id: id) == nil {
+            selectedTopicId = visibleRootId
+        }
+        extraSelection = extraSelection.filter { sheet.rootTopic.find(id: $0) != nil }
+        switch selectedMark {
+        case .relationship(let id) where !sheet.relationships.contains { $0.id == id }:
+            selectedMark = nil
+        case .boundary(let owner, let id)
+            where sheet.rootTopic.find(id: owner)?.boundaries.contains { $0.id == id } != true:
+            selectedMark = nil
+        default: break
+        }
     }
 
     func undo() { undoManager?.undo() }
@@ -138,492 +269,405 @@ final class DocumentState: ObservableObject {
     var canUndo: Bool { undoManager?.canUndo ?? false }
     var canRedo: Bool { undoManager?.canRedo ?? false }
 
-    func markSaved() { isDirty = false }
+    // MARK: Selection
 
-    // MARK: Tree helpers (value-type recursion over the active sheet)
-
-    private func updateTopic(_ topic: inout Topic, id: String,
-                             _ transform: (inout Topic) -> Void) -> Bool {
-        if topic.id == id { transform(&topic); return true }
-        for index in topic.children.indices
-        where updateTopic(&topic.children[index], id: id, transform) { return true }
-        for index in topic.detachedChildren.indices
-        where updateTopic(&topic.detachedChildren[index], id: id, transform) { return true }
-        return false
+    /// Before the view with the text field goes away: keep its text.
+    private func finishEditing() {
+        // Also for the inspector's fields, which are about to go as well.
+        NotificationCenter.default.post(name: .mindBridgeCommitEditing, object: nil)
+        if editingTopicId != nil { editingTopicId = nil }
     }
 
-    @discardableResult
-    private func removeTopic(_ topic: inout Topic, id: String) -> Topic? {
-        if let index = topic.children.firstIndex(where: { $0.id == id }) {
-            return topic.children.remove(at: index)
-        }
-        if let index = topic.detachedChildren.firstIndex(where: { $0.id == id }) {
-            return topic.detachedChildren.remove(at: index)
-        }
-        for index in topic.children.indices {
-            if let removed = removeTopic(&topic.children[index], id: id) { return removed }
-        }
-        for index in topic.detachedChildren.indices {
-            if let removed = removeTopic(&topic.detachedChildren[index], id: id) {
-                return removed
-            }
-        }
-        return nil
-    }
-
-    private func parentId(of id: String, in topic: Topic) -> String? {
-        for child in topic.children + topic.detachedChildren {
-            if child.id == id { return topic.id }
-            if let found = parentId(of: id, in: child) { return found }
-        }
-        return nil
-    }
-
-    private func withSheet(_ workbook: inout Workbook, _ change: (inout Sheet) -> Void) {
-        let index = min(max(activeSheetIndex, 0), workbook.sheets.count - 1)
-        change(&workbook.sheets[index])
-    }
-
-    private func freshCopy(_ topic: Topic) -> Topic {
-        var copy = topic
-        copy.id = Topic.makeId()
-        copy.children = topic.children.map(freshCopy)
-        copy.detachedChildren = topic.detachedChildren.map(freshCopy)
-        copy.boundaries = topic.boundaries.map {
-            Boundary(id: Topic.makeId(), title: $0.title, range: $0.range,
-                     rawFields: $0.rawFields)
-        }
-        // Summaries reference topic ids inside the copied subtree; dropping
-        // them is safer than pointing at the originals.
-        copy.summaries = []
-        return copy
-    }
-
-    // MARK: Topic editing
-
-    func addChild(to id: String?) {
-        let parentId = id ?? selectedTopicId ?? sheet.rootTopic.id
-        let newTopic = Topic(title: "新主題")
-        mutate("新增子主題") { wb in
-            withSheet(&wb) { sheet in
-                _ = updateTopic(&sheet.rootTopic, id: parentId) { parent in
-                    parent.collapsed = false
-                    parent.children.append(newTopic)
-                }
-            }
-        }
-        select(topicId: newTopic.id)
-        editingTopicId = newTopic.id
-    }
-
-    func addSibling(to id: String?) {
-        let targetId = id ?? selectedTopicId ?? sheet.rootTopic.id
-        guard let parent = parentId(of: targetId, in: sheet.rootTopic) else {
-            addChild(to: sheet.rootTopic.id) // Enter on the root adds a child.
-            return
-        }
-        let newTopic = Topic(title: "新主題")
-        mutate("新增同級主題") { wb in
-            withSheet(&wb) { sheet in
-                _ = updateTopic(&sheet.rootTopic, id: parent) { parentTopic in
-                    if let index = parentTopic.children.firstIndex(where: { $0.id == targetId }) {
-                        parentTopic.children.insert(newTopic, at: index + 1)
-                    } else if let index = parentTopic.detachedChildren
-                        .firstIndex(where: { $0.id == targetId }) {
-                        parentTopic.detachedChildren.insert(newTopic, at: index + 1)
-                    } else {
-                        parentTopic.children.append(newTopic)
-                    }
-                }
-            }
-        }
-        select(topicId: newTopic.id)
-        editingTopicId = newTopic.id
-    }
-
-    func deleteSelected() {
-        guard let id = selectedTopicId, id != sheet.rootTopic.id else { return }
-        let parent = parentId(of: id, in: sheet.rootTopic)
-        var removedIds: Set<String> = []
-        topic(id)?.walk { removedIds.insert($0.id) }
-        mutate("刪除主題") { wb in
-            withSheet(&wb) { sheet in
-                _ = removeTopic(&sheet.rootTopic, id: id)
-                sheet.relationships.removeAll {
-                    removedIds.contains($0.end1Id) || removedIds.contains($0.end2Id)
-                }
-            }
-        }
-        select(topicId: parent ?? sheet.rootTopic.id)
-    }
-
-    func duplicateSelected() {
-        guard let id = selectedTopicId, id != sheet.rootTopic.id,
-              let original = topic(id),
-              let parent = parentId(of: id, in: sheet.rootTopic) else { return }
-        let copy = freshCopy(original)
-        mutate("複製主題") { wb in
-            withSheet(&wb) { sheet in
-                _ = updateTopic(&sheet.rootTopic, id: parent) { parentTopic in
-                    if let index = parentTopic.children.firstIndex(where: { $0.id == id }) {
-                        parentTopic.children.insert(copy, at: index + 1)
-                    } else {
-                        parentTopic.detachedChildren.append(copy)
-                    }
-                }
-            }
-        }
-        select(topicId: copy.id)
-    }
-
-    func copySelected() {
-        guard let id = selectedTopicId, let target = topic(id) else { return }
-        clipboardTopic = target
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(target.title, forType: .string)
-    }
-
-    func pasteAsChild() {
-        guard let clipboardTopic else { return }
-        let parentId = selectedTopicId ?? sheet.rootTopic.id
-        var copy = freshCopy(clipboardTopic)
-        copy.position = nil
-        mutate("貼上主題") { wb in
-            withSheet(&wb) { sheet in
-                _ = updateTopic(&sheet.rootTopic, id: parentId) { parent in
-                    parent.collapsed = false
-                    parent.children.append(copy)
-                }
-            }
-        }
-        select(topicId: copy.id)
-    }
-
-    func rename(topicId: String, title: String) {
-        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard topic(topicId)?.title != trimmed else { return }
-        mutate("重新命名主題") { wb in
-            withSheet(&wb) { sheet in
-                _ = updateTopic(&sheet.rootTopic, id: topicId) {
-                    $0.title = trimmed.isEmpty ? "未命名主題" : trimmed
-                }
-            }
+    /// Something got selected: its style. Nothing is any more: the sheet.
+    private func followSelection() {
+        if selectedMark != nil {
+            inspectorTab = .style
+        } else if selectedTopicId == nil {
+            inspectorTab = .sheet
+        } else if inspectorTab == .sheet {
+            inspectorTab = viewMode == .gantt ? .task : .style
         }
     }
-
-    func toggleCollapse(topicId: String) {
-        guard let target = topic(topicId), !target.children.isEmpty else { return }
-        mutate(target.collapsed ? "展開分支" : "摺疊分支") { wb in
-            withSheet(&wb) { sheet in
-                _ = updateTopic(&sheet.rootTopic, id: topicId) {
-                    $0.collapsed.toggle()
-                }
-            }
-        }
-    }
-
-    func move(topicId: String, toParent parentId: String) {
-        guard topicId != sheet.rootTopic.id, topicId != parentId,
-              let moving = topic(topicId),
-              moving.find(id: parentId) == nil, // not into own subtree
-              self.parentId(of: topicId, in: sheet.rootTopic) != parentId
-        else { return }
-        var detached = moving
-        detached.position = nil // becomes an attached branch again
-        mutate("移動主題") { wb in
-            withSheet(&wb) { sheet in
-                _ = removeTopic(&sheet.rootTopic, id: topicId)
-                _ = updateTopic(&sheet.rootTopic, id: parentId) { parent in
-                    parent.collapsed = false
-                    parent.children.append(detached)
-                }
-            }
-        }
-        select(topicId: topicId)
-    }
-
-    /// Reposition a free topic after dragging it on the canvas.
-    func moveFreeTopic(topicId: String, to point: CGPoint) {
-        mutate("移動自由主題") { wb in
-            withSheet(&wb) { sheet in
-                _ = updateTopic(&sheet.rootTopic, id: topicId) {
-                    $0.position = TopicPosition(x: Double(point.x), y: Double(point.y))
-                }
-            }
-        }
-    }
-
-    func addFreeTopic(at point: CGPoint) {
-        let newTopic = Topic(title: "自由主題",
-                             position: TopicPosition(x: Double(point.x),
-                                                     y: Double(point.y)))
-        mutate("新增自由主題") { wb in
-            withSheet(&wb) { sheet in
-                sheet.rootTopic.detachedChildren.append(newTopic)
-            }
-        }
-        select(topicId: newTopic.id)
-        editingTopicId = newTopic.id
-    }
-
-    func addRelationship(from: String, to: String) {
-        guard from != to,
-              !sheet.relationships.contains(where: {
-                  ($0.end1Id == from && $0.end2Id == to)
-                      || ($0.end1Id == to && $0.end2Id == from)
-              }) else { return }
-        let relationship = Relationship(id: Topic.makeId(), end1Id: from, end2Id: to)
-        mutate("新增關聯線") { wb in
-            withSheet(&wb) { $0.relationships.append(relationship) }
-        }
-    }
-
-    /// Boundary covering the topic's children; for a leaf, covering the
-    /// topic itself within its parent (XMind behaviour).
-    func addBoundary(topicId: String) {
-        guard let target = topic(topicId) else { return }
-        if !target.children.isEmpty {
-            let boundary = Boundary(id: Topic.makeId(), title: "外框",
-                                    range: RangeString.format(0...(target.children.count - 1)))
-            mutate("新增外框") { wb in
-                withSheet(&wb) { sheet in
-                    _ = updateTopic(&sheet.rootTopic, id: topicId) {
-                        $0.boundaries.append(boundary)
-                    }
-                }
-            }
-        } else if let parent = parentId(of: topicId, in: sheet.rootTopic),
-                  let parentTopic = topic(parent),
-                  let index = parentTopic.children.firstIndex(where: { $0.id == topicId }) {
-            let boundary = Boundary(id: Topic.makeId(), title: "外框",
-                                    range: RangeString.format(index...index))
-            mutate("新增外框") { wb in
-                withSheet(&wb) { sheet in
-                    _ = updateTopic(&sheet.rootTopic, id: parent) {
-                        $0.boundaries.append(boundary)
-                    }
-                }
-            }
-        }
-    }
-
-    func addSummary(topicId: String) {
-        guard let target = topic(topicId) else { return }
-        // The summary topic floats beside the bracket; park it as a free
-        // topic near the owner's current frame.
-        let frame = layout.frames[topicId]
-        let position = TopicPosition(x: (frame?.maxX ?? 0) + 90,
-                                     y: frame?.origin.y ?? 0)
-        let summaryTopic = Topic(title: "概要", position: position)
-        let ownerId: String
-        let range: ClosedRange<Int>
-        if !target.children.isEmpty {
-            ownerId = topicId
-            range = 0...(target.children.count - 1)
-        } else if let parent = parentId(of: topicId, in: sheet.rootTopic),
-                  let parentTopic = topic(parent),
-                  let index = parentTopic.children.firstIndex(where: { $0.id == topicId }) {
-            ownerId = parent
-            range = index...index
-        } else {
-            return
-        }
-        let summary = Summary(id: Topic.makeId(),
-                              range: RangeString.format(range),
-                              topicId: summaryTopic.id)
-        mutate("新增概要") { wb in
-            withSheet(&wb) { sheet in
-                sheet.rootTopic.detachedChildren.append(summaryTopic)
-                _ = updateTopic(&sheet.rootTopic, id: ownerId) {
-                    $0.summaries.append(summary)
-                }
-            }
-        }
-        select(topicId: summaryTopic.id)
-        editingTopicId = summaryTopic.id
-    }
-
-    func setStructure(topicId: String, _ type: StructureType) {
-        mutate("變更結構") { wb in
-            withSheet(&wb) { sheet in
-                _ = updateTopic(&sheet.rootTopic, id: topicId) {
-                    $0.structure = type
-                }
-            }
-        }
-    }
-
-    func applyTheme(_ theme: MapTheme) {
-        mutate("套用主題 \(theme.name)") { wb in
-            let index = min(max(activeSheetIndex, 0), wb.sheets.count - 1)
-            wb.sheets[index] = theme.applied(to: wb.sheets[index])
-        }
-    }
-
-    func addLabel(topicId: String, title: String) {
-        let trimmed = title.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return }
-        mutate("新增標籤") { wb in
-            withSheet(&wb) { sheet in
-                _ = updateTopic(&sheet.rootTopic, id: topicId) { topic in
-                    if !topic.labels.contains(where: { $0.title == trimmed }) {
-                        topic.labels.append(Label(title: trimmed))
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: Selection / navigation
 
     func select(topicId: String?) {
         selectedTopicId = topicId
+        showsQuickBar = false
+        extraSelection = []
+        extensionHead = nil
+        selectedMark = nil
         if editingTopicId != topicId { editingTopicId = nil }
+    }
+
+    func select(mark: CanvasMark) {
+        select(topicId: nil)
+        selectedMark = mark
+    }
+
+    /// ⌘- or ⇧-click.
+    func toggleSelection(of id: String) {
+        selectedMark = nil
+        editingTopicId = nil
+        if id == selectedTopicId {
+            selectedTopicId = extraSelection.popFirst()
+        } else if extraSelection.remove(id) == nil {
+            if selectedTopicId == nil { selectedTopicId = id } else { extraSelection.insert(id) }
+        }
+    }
+
+    /// ⇧-arrow: take one more topic along, or give back the last one when
+    /// going the other way.
+    func extendSelection(to id: String) {
+        let head = extensionHead ?? selectedTopicId
+        if isSelected(id), let head { toggleSelection(of: head) } else { toggleSelection(of: id) }
+        extensionHead = id
+    }
+
+    func select(topicIds ids: [String]) {
+        select(topicId: ids.first)
+        extraSelection = Set(ids.dropFirst())
+    }
+
+    func isSelected(_ id: String) -> Bool {
+        id == selectedTopicId || extraSelection.contains(id)
+    }
+
+    /// All selected topics in document order.
+    var selection: [String] {
+        guard !extraSelection.isEmpty else { return selectedTopicId.map { [$0] } ?? [] }
+        var ids: [String] = []
+        sheet.rootTopic.walk { if isSelected($0.id) { ids.append($0.id) } }
+        return ids
+    }
+
+    /// The selection without topics whose ancestor is selected too, and
+    /// without the root: what can be moved, copied or deleted.
+    var selectedBranches: [Topic] {
+        var result: [Topic] = []
+        func visit(_ topic: Topic) {
+            // While one branch is shown, it is the root.
+            if isSelected(topic.id), topic.id != sheet.rootTopic.id, topic.id != visibleRootId {
+                result.append(topic)
+            } else {
+                topic.allChildren.forEach(visit)
+            }
+        }
+        visit(sheet.rootTopic)
+        return result
+    }
+
+    // MARK: Viewport
+
+    func controlScheme(app: ColorScheme) -> ColorScheme {
+        guard shownSheet.themeBackgroundColor != nil else { return app }
+        return SheetStyles.isDark(shownSheet) ? .dark : .light
     }
 
     /// Expand collapsed ancestors, select, and centre the topic.
     func reveal(topicId: String) {
-        var path: [String] = []
-        func findPath(_ topic: Topic) -> Bool {
-            if topic.id == topicId { return true }
-            for child in topic.children + topic.detachedChildren where findPath(child) {
-                path.append(topic.id)
-                return true
-            }
-            return false
+        if let index = workbook.sheets.firstIndex(where: {
+            $0.rootTopic.find(id: topicId) != nil
+        }), sheet.rootTopic.find(id: topicId) == nil {
+            switchSheet(index: index)
         }
-        _ = findPath(sheet.rootTopic)
-        let collapsedAncestors = path.filter { topic($0)?.collapsed == true }
-        if !collapsedAncestors.isEmpty {
-            mutate("展開分支") { wb in
-                withSheet(&wb) { sheet in
-                    for ancestorId in collapsedAncestors {
-                        _ = updateTopic(&sheet.rootTopic, id: ancestorId) {
-                            $0.collapsed = false
-                        }
-                    }
-                }
-            }
+        if let focusedBranchId, topic(focusedBranchId)?.find(id: topicId) == nil {
+            focus(on: nil)
         }
+        var collapsed: [String] = []
+        var parent = sheet.rootTopic.parent(of: topicId)
+        while let topic = parent {
+            if topic.collapsed { collapsed.append(topic.id) }
+            parent = sheet.rootTopic.parent(of: topic.id)
+        }
+        if !peeked.isSuperset(of: collapsed) { peeked.formUnion(collapsed) }
         select(topicId: topicId)
-        center(on: topicId)
+        if !isOnScreen(topicId) { center(on: topicId) }
+    }
+
+    /// In full, and clear of the toolbar and search bar.
+    private func isOnScreen(_ topicId: String) -> Bool {
+        guard let frame = layout.frames[topicId] else { return false }
+        let left = offset.width + frame.minX * scale, right = offset.width + frame.maxX * scale
+        let top = offset.height + frame.minY * scale, bottom = offset.height + frame.maxY * scale
+        return left > -viewportSize.width / 2 && right < viewportSize.width / 2
+            && top > -viewportSize.height / 2 + Self.toolbarInset + 80 && bottom < viewportSize.height / 2
     }
 
     func center(on topicId: String) {
         guard let frame = layout.frames[topicId] else { return }
-        // Screen = viewportCentre + offset + world * scale.
-        offset = CGSize(width: CGFloat(-frame.center.x) * scale,
-                        height: CGFloat(-frame.center.y) * scale)
+        offset = CGSize(width: -frame.center.x * scale, height: -frame.center.y * scale)
     }
 
-    func fitToView() {
-        let bounds = layout.bounds
-        guard bounds.size.width > 0, bounds.size.height > 0 else { return }
-        let fitScale = min(viewportSize.width / CGFloat(bounds.size.width + 80),
-                           viewportSize.height / CGFloat(bounds.size.height + 80))
-        scale = min(max(fitScale, 0.1), 2)
-        offset = CGSize(width: CGFloat(-bounds.center.x) * scale,
-                        height: CGFloat(-bounds.center.y) * scale)
+    /// Scroll just enough to bring a topic into view (after keyboard moves).
+    func scrollIntoView(topicId: String) {
+        guard let frame = layout.frames[topicId] else { return }
+        let margin: CGFloat = 24
+        func shift(_ center: CGFloat, _ length: CGFloat, offset: CGFloat,
+                   low: CGFloat, high: CGFloat) -> CGFloat {
+            let start = offset + center * scale - length * scale / 2
+            let end = start + length * scale
+            if start < low { return low - start }
+            if end > high { return max(high - end, low - start) }
+            return 0
+        }
+        offset.width += shift(frame.center.x, frame.size.width, offset: offset.width,
+                              low: -viewportSize.width / 2 + margin,
+                              high: viewportSize.width / 2 - margin)
+        offset.height += shift(frame.center.y, frame.size.height, offset: offset.height,
+                               low: -viewportSize.height / 2 + Self.toolbarInset + margin,
+                               high: viewportSize.height / 2 - margin)
     }
 
-    func zoom(by factor: CGFloat) {
-        scale = min(max(scale * factor, 0.1), 4)
+    /// Height at the top of the canvas covered by the floating toolbar.
+    static let toolbarInset: CGFloat = 60
+    /// And at the bottom, by the zoom controls.
+    static let zoomBarInset: CGFloat = 40
+
+    /// What the bars hanging below the toolbar take up as well.
+    var topInset: CGFloat {
+        Self.toolbarInset + (isSearching ? replaces ? 74 : 44 : 0) + (filter.isEmpty ? 0 : 40)
     }
 
-    func setScale(_ newScale: CGFloat) {
-        scale = min(max(newScale, 0.1), 4)
+    /// Zoom at which the whole map is visible below the toolbar.
+    private var fittingScale: CGFloat {
+        let bounds = layout.bounds.size
+        return min(viewportSize.width / CGFloat(bounds.width + 80),
+                   (viewportSize.height - Self.toolbarInset - Self.zoomBarInset) / CGFloat(bounds.height + 60))
+    }
+
+    private func fit(limit: CGFloat) {
+        scale = max(min(limit, fittingScale), 0.1)
+        let center = layout.bounds.center
+        offset = CGSize(width: -center.x * scale,
+                        height: -center.y * scale + (Self.toolbarInset - Self.zoomBarInset) / 2)
+        fitLimit = limit
+    }
+
+    func fitToView() { fit(limit: 2) }
+
+    /// Centre the map at the current zoom, zooming out only when it
+    /// would not fit.
+    func showWholeMap() { fit(limit: scale) }
+
+    /// The canvas changed size: a map that was fitted stays fitted.
+    func viewportChanged(to size: CGSize) {
+        viewportSize = size
+        refit()
+    }
+
+    /// After a change of the map's size as a whole.
+    func refit() { if let fitLimit { fit(limit: fitLimit) } }
+
+    /// Zoom keeping `anchor` (relative to the viewport centre) in place.
+    func zoom(by factor: CGFloat, around anchor: CGPoint = .zero) {
+        let newScale = min(max(scale * factor, 0.1), 4)
+        let ratio = newScale / scale
+        offset = CGSize(width: anchor.x - (anchor.x - offset.width) * ratio,
+                        height: anchor.y - (anchor.y - offset.height) * ratio)
+        scale = newScale
+    }
+
+    func setScale(_ newScale: CGFloat) { zoom(by: newScale / scale) }
+
+    /// Run a change that moves topics about, keeping one where it is on
+    /// screen.
+    func keepingInPlace(_ topicId: String, _ change: () -> Void) {
+        let before = layout.frames[topicId]?.center
+        change()
+        guard let before, let after = layout.frames[topicId]?.center else { return }
+        offset.width += (before.x - after.x) * scale
+        offset.height += (before.y - after.y) * scale
+    }
+
+    func previewWidth(topicId: String, _ width: Double) {
+        draftWidth = (topicId, min(max(width, 40), 1200).rounded())
+        revision += 1
+        objectWillChange.send()
+    }
+
+    func commitWidth(topicId: String) {
+        guard let width = draftWidth?.width else { return }
+        draftWidth = nil
+        mutateSheet("調整寬度") { sheet in
+            sheet.rootTopic.update(id: topicId) { $0.rawFields["customWidth"] = .number(width) }
+            // One width for the level: the last one set.
+            guard sheet.alignsWidths else { return }
+            for id in sheet.level(of: topicId) {
+                sheet.rootTopic.update(id: id) {
+                    if $0.rawFields["customWidth"] != nil { $0.rawFields["customWidth"] = .number(width) }
+                }
+            }
+        }
+    }
+
+    func resetWidth(topicId: String) {
+        mutateSheet("恢復自動寬度") { sheet in
+            for id in sheet.alignsWidths ? sheet.level(of: topicId) + [topicId] : [topicId] {
+                sheet.rootTopic.update(id: id) { $0.rawFields["customWidth"] = nil }
+            }
+        }
+    }
+
+    /// Show only one branch; nil goes back to the whole map.
+    func focus(on branchId: String?) {
+        finishEditing()
+        let previous = focusedBranchId
+        focusedBranchId = branchId == sheet.rootTopic.id ? nil : branchId
+        select(topicId: branchId ?? previous ?? selectedTopicId)
+        scale = 1
+        showWholeMap()
+    }
+
+    /// Close a branch that was only opened to look at.
+    func endPeek(at id: String) -> Bool { peeked.remove(id) != nil }
+    func endPeeking() { if !peeked.isEmpty { peeked = [] } }
+
+    /// Put the cursor in a field of the inspector's content page.
+    func show(field: ContentField) {
+        guard selectedTopicId != nil else { NSSound.beep(); return }
+        open(tab: .content)
+        wantedField = field
+        showsQuickBar = false
+    }
+
+    /// Whether a page has anything to show for the selection.
+    func offers(tab: InspectorTab) -> Bool {
+        switch tab {
+        case .style: selectedTopicId != nil || selectedMark != nil
+        case .content, .task: selectedTopicId != nil
+        case .sheet, .ai: true
+        }
+    }
+
+    func open(tab: InspectorTab) {
+        guard offers(tab: tab) else { NSSound.beep(); return }
+        inspectorVisible = true
+        // The sheet's settings belong to "nothing selected".
+        if tab == .sheet { select(topicId: nil) }
+        inspectorTab = tab
+    }
+
+    /// Open a page; a second time puts the inspector away again.
+    func toggle(tab: InspectorTab) {
+        if inspectorVisible, inspectorTab == tab { inspectorVisible = false } else { open(tab: tab) }
     }
 
     // MARK: Search
 
-    func performSearch() {
-        let query = searchQuery.trimmingCharacters(in: .whitespaces)
-        guard !query.isEmpty else {
-            searchHitIds = []
-            currentHitIndex = 0
-            return
-        }
-        var hits: [String] = []
-        sheet.rootTopic.walk { topic in
-            let inTitle = topic.title.localizedCaseInsensitiveContains(query)
-            let inLabels = topic.labels.contains {
-                $0.title.localizedCaseInsensitiveContains(query)
-            }
-            let inNote = topic.note?.plainText
-                .localizedCaseInsensitiveContains(query) ?? false
-            if inTitle || inLabels || inNote { hits.append(topic.id) }
-        }
-        searchHitIds = hits
+    func performSearch(reveals: Bool = true) {
         currentHitIndex = 0
-        if let first = hits.first { reveal(topicId: first) }
+        let options = SearchOptions(caseSensitive: searchesCase)
+        let hits = searchesAllSheets ? TopicSearch.search(searchQuery, in: workbook, options: options)
+            : TopicSearch.search(searchQuery, in: sheet, options: options)
+        searchHitIds = hits.map(\.topicId)
+        replaceableHitIds = Set(hits.filter { $0.matchedFields.contains(.title) }.map(\.topicId))
+        if searchesAllSheets,
+           let index = searchHitIds.firstIndex(where: { sheet.rootTopic.find(id: $0) != nil }) {
+            currentHitIndex = index // start on the sheet being looked at
+        }
+        if reveals, searchHitIds.indices.contains(currentHitIndex) {
+            reveal(topicId: searchHitIds[currentHitIndex])
+        }
     }
 
-    func nextHit() {
-        guard !searchHitIds.isEmpty else { return }
-        currentHitIndex = (currentHitIndex + 1) % searchHitIds.count
-        reveal(topicId: searchHitIds[currentHitIndex])
-    }
+    func nextHit() { stepHit(1) }
+    func previousHit() { stepHit(-1) }
 
-    func previousHit() {
+    private func stepHit(_ step: Int) {
         guard !searchHitIds.isEmpty else { return }
-        currentHitIndex = (currentHitIndex - 1 + searchHitIds.count) % searchHitIds.count
+        currentHitIndex = (currentHitIndex + step + searchHitIds.count) % searchHitIds.count
         reveal(topicId: searchHitIds[currentHitIndex])
     }
 
     // MARK: Sheets
 
     func switchSheet(index: Int) {
-        guard workbook.sheets.indices.contains(index) else { return }
+        guard workbook.sheets.indices.contains(index), index != activeSheetIndex else { return }
+        finishEditing()
         activeSheetIndex = index
-        workbook.activeSheetId = workbook.sheets[index].id
-        selectedTopicId = sheet.rootTopic.id
-        editingTopicId = nil
-        searchHitIds = []
-        offset = .zero
+        focusedBranchId = nil
+        endPeeking()
+        filter = TopicFilter() // its labels are those of the other sheet
+        // Going through the sheets' settings goes on in the next one.
+        select(topicId: inspectorTab == .sheet ? nil : sheet.rootTopic.id)
+        if !searchesAllSheets { performSearch(reveals: false) }
         scale = 1
+        showWholeMap()
+    }
+
+    /// The workbook as it should be saved.
+    var workbookForSaving: Workbook {
+        var copy = workbook
+        // Between a sheet's removal and the index following it, there may
+        // be no such sheet.
+        if workbook.sheets.indices.contains(activeSheetIndex) { copy.activeSheetId = sheet.id }
+        return copy
     }
 
     func addSheet() {
-        let newSheet = Sheet(title: "Sheet \(workbook.sheets.count + 1)",
-                             rootTopic: Topic(title: "中心主題"))
-        mutate("新增 Sheet") { wb in
-            wb.sheets.append(newSheet)
-            wb.activeSheetId = newSheet.id
-        }
-        activeSheetIndex = workbook.sheets.count - 1
-        selectedTopicId = newSheet.rootTopic.id
-        offset = .zero
-        scale = 1
+        let newSheet = Prefs.styled(Sheet(title: "圖面 \(workbook.sheets.count + 1)",
+                                          rootTopic: Topic(title: "中心主題")))
+        mutate("新增圖面") { $0.sheets.append(newSheet) }
+        switchSheet(index: workbook.sheets.count - 1)
+    }
+
+    /// Open a branch as a sheet of its own (從主題新增圖面).
+    func addSheet(from topic: Topic) {
+        var root = topic.withFreshIds()
+        root.position = nil
+        var newSheet = Sheet(title: topic.title, rootTopic: root)
+        newSheet.theme = sheet.theme
+        mutate("從主題新增圖面") { $0.sheets.append(newSheet) }
+        switchSheet(index: workbook.sheets.count - 1)
     }
 
     func renameSheet(index: Int, title: String) {
         let trimmed = title.trimmingCharacters(in: .whitespaces)
         guard workbook.sheets.indices.contains(index), !trimmed.isEmpty else { return }
-        mutate("重新命名 Sheet") { wb in
-            wb.sheets[index].title = trimmed
-        }
+        mutate("重新命名圖面") { $0.sheets[index].title = trimmed }
     }
 
     func duplicateSheet(index: Int) {
         guard workbook.sheets.indices.contains(index) else { return }
-        var copy = workbook.sheets[index]
-        copy.id = Topic.makeId()
+        var copy = workbook.sheets[index].withFreshIds()
         copy.title += " 副本"
-        // Topic ids are kept: they only need to be unique within a sheet,
-        // and relationships/boundaries keep pointing at the right topics.
-        mutate("複製 Sheet") { wb in
-            wb.sheets.insert(copy, at: index + 1)
-        }
+        mutate("複製圖面") { $0.sheets.insert(copy, at: index + 1) }
+        switchSheet(index: index + 1)
     }
 
     func deleteSheet(index: Int) {
-        guard workbook.sheets.count > 1,
-              workbook.sheets.indices.contains(index) else { return }
-        mutate("刪除 Sheet") { wb in
-            wb.sheets.remove(at: index)
-            wb.activeSheetId = wb.sheets.first?.id
-        }
-        activeSheetIndex = min(activeSheetIndex, workbook.sheets.count - 1)
-        selectedTopicId = sheet.rootTopic.id
+        guard workbook.sheets.count > 1, workbook.sheets.indices.contains(index) else { return }
+        let shown = sheet.id
+        mutate("刪除圖面") { $0.sheets.remove(at: index) }
+        activeSheetIndex = workbook.sheets.firstIndex { $0.id == shown }
+            ?? min(index, workbook.sheets.count - 1)
+        focusedBranchId = nil
+        select(topicId: sheet.rootTopic.id)
+        showWholeMap()
+    }
+
+    func moveSheet(from index: Int, by step: Int) { moveSheet(from: index, to: index + step) }
+
+    func moveSheet(from index: Int, to target: Int) {
+        guard workbook.sheets.indices.contains(index), index != target,
+              workbook.sheets.indices.contains(target) else { return }
+        let shown = sheet.id
+        mutate("移動圖面") { $0.sheets.insert($0.sheets.remove(at: index), at: target) }
+        activeSheetIndex = workbook.sheets.firstIndex { $0.id == shown } ?? activeSheetIndex
+    }
+
+    /// Replace everything (template, import), as one undo step.
+    func replaceWorkbook(_ label: String, with newWorkbook: Workbook) {
+        mutate(label) { $0 = newWorkbook }
+        activeSheetIndex = 0
+        focusedBranchId = nil
+        select(topicId: sheet.rootTopic.id)
+        scale = 1
+        showWholeMap()
+    }
+
+    func setTopicSelectionAfterInsert(_ ids: [String], edit: Bool) {
+        select(topicIds: ids)
+        if edit, Prefs.editAfterCreate.value, let id = ids.first { editingTopicId = id }
+        if let id = ids.first { scrollIntoView(topicId: id) }
     }
 }

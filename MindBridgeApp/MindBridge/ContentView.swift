@@ -1,146 +1,222 @@
-import SwiftUI
 import MindBridgeCore
+import SwiftUI
 
-extension Notification.Name {
-    static let mindBridgeShowExport = Notification.Name("mindBridgeShowExport")
-    static let mindBridgeShowTemplates = Notification.Name("mindBridgeShowTemplates")
-    static let mindBridgeShowQuickEntry = Notification.Name("mindBridgeShowQuickEntry")
-    static let mindBridgeShowSearch = Notification.Name("mindBridgeShowSearch")
+/// Dialogs of a document window.
+enum DocumentSheet: String, Identifiable {
+    case export, quickEntry, brainstorm, templates, generate
+    var id: String { rawValue }
 }
 
-/// Window assembly (wireframe mix): floating tool capsule over the
-/// canvas/outline, right inspector (⌘\), bottom sheet bar, search bar.
-/// Owns DocumentState and syncs it back into the FileDocument binding,
-/// including the package thumbnail.
+extension Notification.Name {
+    /// Menu command to a window; `object` is its DocumentState,
+    /// `userInfo["sheet"]` the DocumentSheet, or nothing for search.
+    static let mindBridgeShow = Notification.Name("mindBridgeShow")
+}
+
+/// One document window: tool capsule over canvas, outline or Gantt chart,
+/// inspector on the right, sheets at the bottom. Owns DocumentState,
+/// which hands every change to the document for saving.
 struct ContentView: View {
-    @Binding var document: MindBridgeDocument
+    let document: MindBridgeDocument
     @StateObject private var state: DocumentState
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.colorScheme) private var colorScheme
 
-    @State private var showSearch = false
-    @State private var showQuickEntry = false
-    @State private var showTemplates = false
-    @State private var thumbnailTask: Task<Void, Never>?
+    @State private var sheet: DocumentSheet?
+    @State private var width: CGFloat = 1200
 
-    init(document: Binding<MindBridgeDocument>) {
-        _document = document
-        _state = StateObject(wrappedValue: DocumentState(
-            workbook: document.wrappedValue.workbook))
+    init(document: MindBridgeDocument) {
+        self.document = document
+        _state = StateObject(wrappedValue: DocumentState(workbook: document.original))
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                canvasArea
-                if state.inspectorVisible {
+                mainArea
+                if state.inspectorVisible, !state.isZen {
                     Divider()
-                    InspectorView(state: state)
-                        .frame(width: 300)
+                    InspectorView(state: state).frame(width: 300)
                 }
             }
-            SheetBar(state: state)
+            if !state.isZen { SheetBar(state: state) }
         }
-        .frame(minWidth: 900, minHeight: 600)
-        .focusedObject(state)
-        .onAppear { state.undoManager = undoManager }
-        .onChange(of: state.workbook) { _, newWorkbook in
-            document.workbook = newWorkbook
-            scheduleThumbnail()
+        .frame(minWidth: 900, minHeight: 540)
+        // A dark map in a white frame glares; the window goes along.
+        .background(WindowAppearance(isDark: isDarkMap, isActive: !state.isZen))
+        .environment(\.colorScheme, scheme)
+        .focusedSceneObject(state)
+        .onChange(of: state.viewMode) { _, mode in
+            // Lines and boundaries only exist on the map.
+            if mode != .canvas, state.selectedMark != nil { state.select(topicId: state.visibleRootId) }
         }
-        .sheet(isPresented: $showQuickEntry) {
-            QuickEntryView(state: state, isPresented: $showQuickEntry)
+        .onAppear {
+            state.document = document
+            state.undoManager = undoManager
         }
-        .sheet(isPresented: $showTemplates) {
-            TemplatePickerView { workbook in
-                state.mutate("套用範本") { $0 = workbook }
-                state.activeSheetIndex = 0
-                state.selectedTopicId = state.sheet.rootTopic.id
-                state.fitToView()
-                showTemplates = false
+        .onChange(of: undoManager) { _, manager in state.undoManager = manager }
+        .task(id: state.revision) {
+            // The file's thumbnail, once editing pauses.
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, state.revision > 0 else { return }
+            let first = state.workbook.sheets[0]
+            document.update(thumbnail: ThumbnailRenderer.render(
+                sheet: first,
+                layout: LayoutEngine().layout(sheet: first, measurer: CoreTextMeasurer(sheet: first)),
+                entries: state.workbook.extraEntries))
+        }
+        .sheet(item: $sheet, content: dialog)
+        .onReceive(NotificationCenter.default.publisher(for: .mindBridgeShow, object: state)) { note in
+            if let wanted = note.userInfo?["sheet"] as? DocumentSheet { sheet = wanted }
+            else {
+                if note.userInfo?["replaces"] != nil { state.replaces = true }
+                state.isSearching = true
             }
         }
-        .onReceive(NotificationCenter.default.publisher(
-            for: .mindBridgeShowTemplates)) { _ in showTemplates = true }
-        .onReceive(NotificationCenter.default.publisher(
-            for: .mindBridgeShowQuickEntry)) { _ in showQuickEntry = true }
-        .onReceive(NotificationCenter.default.publisher(
-            for: .mindBridgeShowSearch)) { _ in showSearch = true }
     }
 
-    private var canvasArea: some View {
+    private var isDarkMap: Bool { SheetStyles.isDark(state.shownSheet) }
+
+    /// Not simply inherited: after the window's own appearance is taken
+    /// back, SwiftUI keeps the old one until something else changes.
+    private var scheme: ColorScheme {
+        if isDarkMap { return .dark }
+        if state.isZen { return colorScheme }
+        return NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
+    }
+
+    private var mainArea: some View {
         ZStack(alignment: .top) {
             switch state.viewMode {
-            case .canvas:
-                CanvasView(state: state)
-            case .outline:
-                OutlineView(state: state)
+            case .canvas: CanvasView(state: state)
+            case .outline: OutlineView(state: state)
+            case .gantt: GanttView(state: state)
             }
-            VStack(spacing: 8) {
-                HStack(alignment: .top) {
-                    Spacer()
-                    FloatingToolbar(state: state)
-                    Spacer()
-                    viewControls
+            if state.isZen {
+                ZenOverlay(state: state)
+            } else {
+                VStack(spacing: 8) {
+                    HStack(alignment: .top, spacing: 8) {
+                        Spacer(minLength: 0)
+                        FloatingToolbar(state: state, present: { sheet = $0 }, showsLabels: width > 760)
+                        Spacer(minLength: 0)
+                        viewControls
+                    }
+                    if state.isSearching {
+                        SearchBarView(state: state) {
+                            state.isSearching = false
+                            state.replaces = false
+                            state.searchQuery = ""
+                            state.performSearch()
+                            NotificationCenter.default.post(name: .mindBridgeFocusMap, object: nil)
+                        }
+                        .frame(maxWidth: 560)
+                    }
+                    if !state.filter.isEmpty {
+                        HStack(spacing: 8) {
+                            Image(systemName: "line.3.horizontal.decrease").foregroundStyle(.secondary)
+                            Text("篩選中")
+                            Button("清除") { state.filter = TopicFilter() }
+                        }
+                        .font(.callout)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(.regularMaterial, in: Capsule())
+                        .overlay(Capsule().stroke(Color.primary.opacity(0.08)))
+                    }
                 }
-                if showSearch {
-                    SearchBarView(state: state)
-                        .frame(maxWidth: 520)
-                }
+                .padding(.top, 8)
+                .padding(.horizontal, 10)
+                .environment(\.colorScheme, controlScheme)
             }
-            .padding(.top, 12)
-            .padding(.horizontal, 12)
         }
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+    }
+
+    /// Controls over a dark map are dark too, whatever the app's
+    /// appearance; only the canvas shows the map's background.
+    private var controlScheme: ColorScheme {
+        state.viewMode == .canvas ? state.controlScheme(app: scheme) : scheme
     }
 
     private var viewControls: some View {
-        HStack(spacing: 4) {
-            Picker("檢視模式", selection: $state.viewMode) {
-                Image(systemName: "rectangle.3.group")
-                    .tag(ViewMode.canvas)
-                    .help("畫布")
-                Image(systemName: "list.bullet.indent")
-                    .tag(ViewMode.outline)
-                    .help("大綱")
+        HStack(spacing: 2) {
+            ForEach([(ViewMode.canvas, "point.3.connected.trianglepath.dotted", "心智圖"),
+                     (.outline, "list.bullet.indent", "大綱"),
+                     (.gantt, "chart.bar.xaxis", "甘特圖")], id: \.0) { mode, icon, name in
+                Button { state.viewMode = mode } label: { Image(systemName: icon) }
+                    .foregroundStyle(state.viewMode == mode ? Color.accentColor : .primary)
+                    .background(state.viewMode == mode ? Color.accentColor.opacity(0.13) : .clear,
+                                in: RoundedRectangle(cornerRadius: 7))
+                    .help(name)
+                    .accessibilityLabel(name)
+                    .accessibilityAddTraits(state.viewMode == mode ? .isSelected : [])
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            Button {
-                showSearch.toggle()
-                if !showSearch {
-                    state.searchQuery = ""
-                    state.performSearch()
-                }
-            } label: {
-                Image(systemName: "magnifyingglass")
-            }
-            .help("搜尋（⌘F）")
-            Button {
-                withAnimation { state.inspectorVisible.toggle() }
-            } label: {
-                Image(systemName: "sidebar.right")
-            }
-            .help("檢視器（⌘\\）")
+            Divider().frame(height: 18).padding(.horizontal, 3)
+            Button { state.isSearching.toggle() } label: { Image(systemName: "magnifyingglass") }
+                .help("搜尋（⌘F）").accessibilityLabel("搜尋")
+            Button { state.inspectorVisible.toggle() } label: { Image(systemName: "sidebar.right") }
+                .help("檢視器（⌘]）").accessibilityLabel("檢視器")
         }
-        .buttonStyle(.borderless)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(Capsule().fill(.regularMaterial))
+        .buttonStyle(CapsuleIconButtonStyle(width: 28, height: 28))
+        .padding(4)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().stroke(Color.primary.opacity(0.08)))
+        .shadow(color: .black.opacity(0.08), radius: 6, y: 1)
     }
 
-    /// Debounced: refresh Thumbnails/thumbnail.png in the document and
-    /// clear the dirty flag once the model is synced into the binding
-    /// (DocumentGroup autosaves from there).
-    private func scheduleThumbnail() {
-        thumbnailTask?.cancel()
-        thumbnailTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 600_000_000)
-            guard !Task.isCancelled else { return }
-            document.thumbnailData = ThumbnailRenderer.render(
-                workbook: state.workbook,
-                layout: state.layout,
-                sheetIndex: state.activeSheetIndex)
-            state.markSaved()
+    @ViewBuilder private func dialog(_ sheet: DocumentSheet) -> some View {
+        let isPresented = Binding(get: { self.sheet != nil }, set: { if !$0 { self.sheet = nil } })
+        switch sheet {
+        case .export: ExportView(state: state, isPresented: isPresented)
+        case .quickEntry: QuickEntryView(state: state, isPresented: isPresented)
+        case .brainstorm: BrainstormView(state: state, isPresented: isPresented)
+        case .generate:
+            AIGenerateView(onCreate: { openNewDocument($0) }, isPresented: isPresented)
+        case .templates:
+            TemplatePickerView { workbook in
+                self.sheet = nil
+                openNewDocument(workbook)
+            }
         }
     }
+}
+
+/// `preferredColorScheme(nil)` does not undo an earlier `.dark`, so this
+/// sets the window itself. ZEN mode sets its own.
+private struct WindowAppearance: NSViewRepresentable {
+    let isDark: Bool
+    let isActive: Bool
+
+    final class Probe: NSView {
+        var apply: ((NSWindow) -> Void)?
+        override func viewDidMoveToWindow() { if let window { apply?(window) } }
+    }
+
+    func makeNSView(context: Context) -> Probe { Probe() }
+
+    func updateNSView(_ view: Probe, context: Context) {
+        let (isDark, isActive) = (isDark, isActive)
+        view.apply = { window in
+            guard isActive, (window.appearance?.name == .darkAqua) != isDark else { return }
+            window.appearance = isDark ? NSAppearance(named: .darkAqua) : nil
+        }
+        // Not during a view update: SwiftUI would miss the change.
+        DispatchQueue.main.async { if let window = view.window { view.apply?(window) } }
+    }
+}
+
+/// Open a workbook as a new untitled document. SwiftUI has no way to give
+/// a new document contents, so they wait where its initialiser looks.
+@MainActor
+func openNewDocument(_ workbook: Workbook) {
+    guard !workbook.sheets.contains(where: { $0.rootTopic.isDeeper(than: Topic.maxDepth) }) else {
+        let alert = NSAlert()
+        alert.messageText = "內容的層數太多"
+        alert.informativeText = "一張心智圖最多 \(Topic.maxDepth) 層。"
+        alert.runModal()
+        return
+    }
+    MindBridgeDocument.queueTemplateForNextNewDocument(workbook)
+    // After the dialog that asked for it has closed.
+    DispatchQueue.main.async { NSDocumentController.shared.newDocument(nil) }
 }

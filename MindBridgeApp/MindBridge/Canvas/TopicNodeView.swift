@@ -1,257 +1,238 @@
-import SwiftUI
 import MindBridgeCore
+import SwiftUI
 
-// Task progress/priority render from XMind markers; due date from
-// Topic.taskInfo (core TaskInfo.swift).
-
-/// Visual appearance of one topic node: fill/shape/font from the topic
-/// style, label chips, marker/task badges, note/link icons, collapse
-/// badge, and the inline title editor while editing.
+/// A topic on the canvas: its look plus selection, folding, editing in
+/// place and the width handle.
 struct TopicNodeView: View {
     @ObservedObject var state: DocumentState
     let topic: Topic
-    let depth: Int
-    let branchColor: Color
+    let style: ResolvedStyle
     let isSelected: Bool
+    let isPrimary: Bool
     let isSearchHit: Bool
     let isCurrentHit: Bool
     let isDimmed: Bool
     let isDropTarget: Bool
+    let isCell: Bool
+    /// Children are on the left, so the folding button goes there.
+    let opensLeft: Bool
+    let opensDown: Bool
     let scale: CGFloat
     var onEditFinished: () -> Void = {}
+    var onActivate: () -> Void = {}
 
-    @State private var draftTitle: String = ""
-    @FocusState private var editorFocused: Bool
+    /// The title being edited, with its formatting.
+    @State private var draft: [TitleRun] = []
+    /// `restoreCount` when the editing began.
+    @State private var restoreCount = 0
+    @State private var isHovering = false
+    @State private var isOverFold = false
+    @State private var widthAtDragStart: Double?
 
     private var isEditing: Bool { state.editingTopicId == topic.id }
-    private var isRoot: Bool { depth == 0 }
-
-    private var fillColor: Color {
-        if let styled = Color(hex: topic.style?.fillColor) { return styled }
-        if isRoot { return branchColor }
-        if depth == 1 { return branchColor.opacity(0.85) }
-        return Color(nsColor: .controlBackgroundColor)
-    }
-
-    private var textColor: Color {
-        if let styled = Color(hex: topic.style?.textColor) { return styled }
-        return depth <= 1 ? .white : .primary
-    }
-
-    private var fontSize: CGFloat {
-        let base = topic.style?.fontSize ?? (isRoot ? 20 : depth == 1 ? 15 : 14)
-        return CGFloat(base) * scale
-    }
-
-    private var font: Font {
-        let weight: Font.Weight = (topic.style?.isBold ?? false) || depth <= 1
-            ? .semibold : .regular
-        if let family = topic.style?.fontFamily {
-            return .custom(family, size: fontSize).weight(weight)
-        }
-        return .system(size: fontSize, weight: weight)
-    }
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            nodeBody
-            if !topic.children.isEmpty {
-                collapseBadge
-                    .offset(x: 8 * scale, y: 8 * scale)
-            }
-        }
-        .opacity(isDimmed ? 0.25 : 1)
-        .onChange(of: isEditing) { _, editing in
-            if editing {
-                draftTitle = topic.title
-                editorFocused = true
-            }
-        }
-    }
-
-    private var nodeBody: some View {
-        VStack(spacing: 3 * scale) {
-            if isEditing {
-                TextField("主題", text: $draftTitle)
-                    .textFieldStyle(.plain)
-                    .font(font)
-                    .foregroundStyle(textColor)
-                    .multilineTextAlignment(.center)
-                    .focused($editorFocused)
-                    .onSubmit { commitEdit() }
-                    .onExitCommand { cancelEdit() }
-            } else {
-                Text(topic.title.isEmpty ? "未命名主題" : topic.title)
-                    .font(font)
-                    .foregroundStyle(textColor)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(4)
-            }
-            if !topic.labels.isEmpty || !topic.markers.isEmpty
-                || topic.taskInfo.dueDate != nil {
-                badgeRow
-            }
-        }
-        .padding(.horizontal, 12 * scale)
-        .padding(.vertical, 7 * scale)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(shape.fill(fillColor))
-        .overlay(shape.stroke(borderColor, lineWidth: borderWidth))
-        .overlay(alignment: .topTrailing) { cornerIcons }
-        .shadow(color: .black.opacity(isSelected ? 0.25 : 0.12),
-                radius: (isSelected ? 6 : 3) * scale, y: 1)
-    }
-
-    private var borderColor: Color {
-        if isDropTarget { return .green }
-        if isCurrentHit { return .orange }
-        if isSearchHit { return .yellow }
-        if isSelected { return .accentColor }
-        return branchColor.opacity(depth <= 1 ? 0 : 0.45)
-    }
-
-    private var borderWidth: CGFloat {
-        (isSelected || isDropTarget || isCurrentHit ? 2.5 : 1.2) * scale
-    }
-
-    /// Shape from XMind shape-class; default rounded rect (root pill-ish).
-    private var shape: AnyShape {
-        let shapeClass = topic.style?.shapeClass?.lowercased() ?? ""
-        if shapeClass.contains("ellipse") || shapeClass.contains("circle") {
-            return AnyShape(Ellipse())
-        }
-        if shapeClass.contains("diamond") {
-            return AnyShape(DiamondShape())
-        }
-        if shapeClass.contains("rect") && !shapeClass.contains("rounded") {
-            return AnyShape(Rectangle())
-        }
-        return AnyShape(RoundedRectangle(cornerRadius: (isRoot ? 16 : 9) * scale))
-    }
-
-    private var badgeRow: some View {
-        HStack(spacing: 4 * scale) {
-            if let dueDate = topic.taskInfo.dueDate {
-                HStack(spacing: 2 * scale) {
-                    Image(systemName: "calendar")
-                    Text(dueDate, format: .dateTime.month().day())
+        TopicContentView(topic: topic, style: style,
+                         image: TopicImages.shared.image(topic, in: state.workbook.extraEntries),
+                         isCell: isCell, scale: scale, showsTitle: !isEditing)
+            // Here, not around everything: the buttons beside the topic
+            // have to take clicks as well.
+            .contentShape(Rectangle())
+            .overlay { ring }
+            .overlay(alignment: opensDown ? .bottom : opensLeft ? .leading : .trailing) {
+                if !topic.children.isEmpty, topic.id != state.visibleRootId {
+                    foldButton
+                } else if topic.children.isEmpty, isPrimary, !isEditing, !isCell {
+                    addButton
                 }
-                .font(.system(size: 10 * scale, weight: .medium))
-                .foregroundStyle(dueDate < Date() ? Color.red : Color.secondary)
             }
-            ForEach(topic.markers, id: \.markerId) { marker in
-                markerBadge(marker.markerId)
+            .overlay(alignment: .trailing) {
+                if isPrimary, !isCell, !isEditing { widthHandle }
             }
-            ForEach(topic.labels, id: \.title) { label in
-                Text(label.title)
-                    .font(.system(size: 10 * scale, weight: .medium))
-                    .foregroundStyle(depth <= 1 ? Color.white : branchColor)
-                    .padding(.horizontal, 6 * scale)
-                    .padding(.vertical, 1.5 * scale)
-                    .background(Capsule().fill(
-                        depth <= 1 ? Color.white.opacity(0.25)
-                                   : branchColor.opacity(0.15)))
+            // Where the title is, not over the image and the task card.
+            .overlayPreferenceValue(TopicTitleBounds.self) { bounds in
+                if isEditing {
+                    GeometryReader { geometry in
+                        let title = bounds.map { geometry[$0] } ?? geometry.frame(in: .local)
+                        editor.position(x: title.midX, y: title.midY)
+                    }
+                }
             }
+            .opacity(isDimmed ? 0.25 : 1)
+            .onHover { isHovering = $0 }
+            // `initial`: a topic added with Tab / Enter appears already editing.
+            .onChange(of: isEditing, initial: true) { wasEditing, editing in
+                if editing {
+                    draft = titleRuns
+                    restoreCount = state.restoreCount
+                } else if wasEditing {
+                    // Every way out keeps the text (Enter, Tab, clicking
+                    // elsewhere); Esc resets the draft first.
+                    rename()
+                }
+            }
+            .accessibilityElement(children: isEditing ? .contain : .ignore)
+            .accessibilityLabel(topic.title.isEmpty ? "沒有文字的主題" : topic.title)
+            .accessibilityValue(topic.children.isEmpty ? ""
+                                : "\(topic.children.count) 個子主題，\(topic.collapsed ? "已摺疊" : "已展開")")
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { onActivate() }
+            .accessibilityAction(named: "編輯文字") {
+                state.select(topicId: topic.id)
+                state.editingTopicId = topic.id
+            }
+            .accessibilityAction(named: topic.collapsed ? "展開" : "摺疊") {
+                state.toggleCollapse(topicId: topic.id)
+            }
+    }
+
+    // MARK: Selection
+
+    @ViewBuilder private var ring: some View {
+        let color: Color? = isDropTarget ? .green : isCurrentHit ? .orange
+            : isSelected ? .accentColor : isSearchHit ? .yellow : nil
+        if let color {
+            // Set off from the topic: on a filled branch a border alone
+            // would be blue on blue.
+            RoundedRectangle(cornerRadius: isCell ? 0 : (style.depth == 0 ? 15 : 11) * scale)
+                .stroke(color, lineWidth: max(1.5, 2 * scale))
+                .padding((isCell ? 2 : -4) * scale)
         }
     }
 
-    @ViewBuilder
-    private func markerBadge(_ markerId: String) -> some View {
-        let size = 12 * scale
-        if markerId.hasPrefix("priority-") {
-            let number = markerId.dropFirst("priority-".count)
-            HStack(spacing: 1) {
-                Image(systemName: "flag.fill")
-                Text(number).font(.system(size: 9 * scale, weight: .bold))
-            }
-            .font(.system(size: size))
-            .foregroundStyle(.red)
-        } else if markerId.hasPrefix("task-") {
-            Image(systemName: taskIcon(markerId))
-                .font(.system(size: size))
-                .foregroundStyle(.green)
-        } else if markerId.hasPrefix("star") {
-            Image(systemName: "star.fill")
-                .font(.system(size: size))
-                .foregroundStyle(.yellow)
-        } else if markerId.hasPrefix("flag") {
-            Image(systemName: "flag.fill")
-                .font(.system(size: size))
-                .foregroundStyle(.orange)
-        } else {
-            Image(systemName: "tag.fill")
-                .font(.system(size: size))
-                .foregroundStyle(.secondary)
-        }
-    }
+    // MARK: Folding
 
-    private func taskIcon(_ markerId: String) -> String {
-        switch markerId {
-        case "task-done": return "checkmark.circle.fill"
-        case "task-half": return "circle.lefthalf.filled"
-        case "task-3quar": return "circle.fill" // TODO-VERIFY marker ids
-        default: return "circle"
-        }
-    }
-
-    @ViewBuilder
-    private var cornerIcons: some View {
-        HStack(spacing: 2 * scale) {
-            if topic.note != nil {
-                Image(systemName: "note.text")
-            }
-            if topic.href != nil {
-                Image(systemName: topic.topicLink != nil
-                      ? "arrowshape.turn.up.right.circle" : "link")
-            }
-        }
-        .font(.system(size: 10 * scale))
-        .foregroundStyle(textColor.opacity(0.75))
-        .padding(4 * scale)
-    }
-
-    private var collapseBadge: some View {
-        Button {
+    private var foldButton: some View {
+        // Clear of the topic, and of the width handle when that is there.
+        let gap = isCell ? -11 * scale : isPrimary && !opensLeft && !opensDown ? 11 : 3 * scale
+        let count = topic.collapsed ? "\(descendantCount)" : "−"
+        let height = 15 * scale, width = max(height, (6.4 * CGFloat(count.count) + 8) * scale)
+        // Shown when wanted; a folded branch always shows its count.
+        let isShown = topic.collapsed || isSelected || isHovering || isOverFold
+        return Button {
             state.toggleCollapse(topicId: topic.id)
         } label: {
-            Text(topic.collapsed ? "+\(descendantCount)" : "−")
-                .font(.system(size: 10 * scale, weight: .bold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 5 * scale)
-                .frame(minWidth: 18 * scale, minHeight: 18 * scale)
-                .background(Capsule().fill(branchColor))
-                .overlay(Capsule().stroke(Color.white, lineWidth: 1.5 * scale))
+            Text(count)
+                .font(.system(size: 9.5 * scale, weight: .bold))
+                .foregroundStyle(topic.collapsed
+                    ? Color(hex: HexColor.contrastingTextColor(forFill: style.branchColor)) ?? .white : tint)
+                .frame(width: width, height: height)
+                .background(Capsule().fill(topic.collapsed ? tint
+                                           : Color(hex: state.styles.background)
+                                               ?? Color(nsColor: .windowBackgroundColor)))
+                .overlay(Capsule().stroke(tint, lineWidth: 1.2 * scale))
+                // Only the picture: the button is there for the pointer
+                // before it shows.
+                .opacity(isShown ? 1 : 0.011)
+                .contentShape(Rectangle().inset(by: -4))
         }
         .buttonStyle(.plain)
-        .help(topic.collapsed ? "展開分支" : "摺疊分支")
+        // Just outside the edge it is aligned with.
+        .offset(x: opensDown ? 0 : opensLeft ? -(width + gap) : width + gap,
+                y: opensDown ? height + gap : 0)
+        .onHover { isOverFold = $0 }
+        .animation(.easeOut(duration: 0.12), value: isShown)
+        .help(topic.collapsed ? "展開分支（⌘/）" : "摺疊分支（⌘/）")
+        .accessibilityLabel(topic.collapsed ? "展開 \(topic.title)" : "摺疊 \(topic.title)")
     }
 
+    /// Where the first child will be.
+    private var addButton: some View {
+        let distance = 24.0
+        return Button { state.addChild(to: topic.id) } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 18, height: 18)
+                .background(Circle().fill(Color.accentColor))
+                .contentShape(Circle().inset(by: -5))
+        }
+        .buttonStyle(.plain)
+        .offset(x: opensDown ? 0 : opensLeft ? -distance : distance, y: opensDown ? distance : 0)
+        .help("新增子主題（Tab）")
+        .accessibilityLabel("新增子主題")
+    }
+
+    private var tint: Color { Color(hex: style.branchColor) ?? .accentColor }
+
     private var descendantCount: Int {
-        var count = 0
-        topic.children.forEach { $0.walk { _ in count += 1 } }
+        var count = -1
+        topic.walk { _ in count += 1 }
         return count
     }
 
-    private func commitEdit() {
-        state.rename(topicId: topic.id, title: draftTitle)
-        state.editingTopicId = nil
-        onEditFinished()
+    // MARK: Width
+
+    private var widthHandle: some View {
+        Capsule().fill(Color.accentColor)
+            .frame(width: 4, height: max(12, 14 * scale))
+            .contentShape(Rectangle().inset(by: -5))
+            .offset(x: 6 * scale)
+            .onContinuousHover { phase in
+                if case .active = phase { NSCursor.resizeLeftRight.set() } else { NSCursor.arrow.set() }
+            }
+            .highPriorityGesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { value in
+                    let start = widthAtDragStart
+                        ?? state.layout.frames[topic.id]?.size.width ?? 100
+                    if widthAtDragStart == nil { widthAtDragStart = start }
+                    // Both sides move for a centred root, one side otherwise.
+                    let factor = style.depth == 0 ? 2.0 : 1
+                    state.previewWidth(topicId: topic.id,
+                                       start + value.translation.width / scale * factor)
+                }
+                .onEnded { _ in
+                    widthAtDragStart = nil
+                    state.commitWidth(topicId: topic.id)
+                })
+            .help("拖曳調整寬度，雙擊恢復自動")
+            .onTapGesture(count: 2) { state.resetWidth(topicId: topic.id) }
+            .accessibilityHidden(true)
     }
 
-    private func cancelEdit() {
+    // MARK: Editing
+
+    private var titleRuns: [TitleRun] {
+        topic.titleRuns.isEmpty ? [TitleRun(text: topic.title)].merged : topic.titleRuns.merged
+    }
+
+    private func rename() {
+        guard draft != titleRuns, restoreCount == state.restoreCount else { return }
+        let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        state.mutateSheet("編輯文字") { sheet in
+            sheet.rootTopic.update(id: topic.id) { topic in
+                topic.setTitle(text)
+                topic.titleRuns = draft.replacingText(with: topic.title)
+            }
+        }
+    }
+
+    private var editor: some View {
+        TitleEditor(state: state, runs: titleRuns, style: style, scale: scale) { draft = $0 } onCommand: { command in
+            // Also called when the editor goes because another topic is edited.
+            guard isEditing else { return }
+            if command == .save { return rename() }
+            if command == .cancel { draft = titleRuns }
+            endEdit()
+            // Tab goes on to a child, as it does without editing.
+            if command == .addChild { DispatchQueue.main.async { state.addChild(to: topic.id) } }
+        }
+            .overlay(alignment: style.alignment == "left" ? .leading
+                     : style.alignment == "right" ? .trailing : .center) {
+                if draft.isEmpty { Text("輸入文字").foregroundStyle(.tertiary).allowsHitTesting(false) }
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            // Grows with the text; the topic itself follows afterwards.
+            .fixedSize()
+            .background(Color(hex: style.fill) ?? Color(hex: state.styles.background)
+                            ?? Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.accentColor, lineWidth: 2))
+    }
+
+    private func endEdit() {
+        state.titleEditor = nil
         state.editingTopicId = nil
         onEditFinished()
-    }
-}
-
-struct DiamondShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.midY))
-        path.closeSubpath()
-        return path
     }
 }

@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 /// Hex <-> SwiftUI Color bridging. XMind style properties store colors as
-/// "#RRGGBB" (sometimes "#AARRGGBB" or without the leading "#").
+/// "#RRGGBB" (sometimes "#RRGGBBAA" or without the leading "#").
 extension Color {
     init?(hex: String?) {
         guard let raw = hex?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else {
@@ -20,11 +20,11 @@ extension Color {
             g = Double((value >> 8) & 0xFF) / 255
             b = Double(value & 0xFF) / 255
             a = 1
-        case 8: // AARRGGBB (XMind/Java convention)
-            a = Double((value >> 24) & 0xFF) / 255
-            r = Double((value >> 16) & 0xFF) / 255
-            g = Double((value >> 8) & 0xFF) / 255
-            b = Double(value & 0xFF) / 255
+        case 8:
+            r = Double((value >> 24) & 0xFF) / 255
+            g = Double((value >> 16) & 0xFF) / 255
+            b = Double((value >> 8) & 0xFF) / 255
+            a = Double(value & 0xFF) / 255
         default:
             return nil
         }
