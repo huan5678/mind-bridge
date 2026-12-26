@@ -562,7 +562,8 @@ public struct MarkStyle: Equatable, Sendable {
     public var beginArrow: String
     public var endArrow: String
 
-    init(own: [String: JSONValue], theme: JSONValue?, defaults: [String: String]) {
+    /// `linePrefix`: what the names of the line's properties start with.
+    init(own: [String: JSONValue], theme: JSONValue?, defaults: [String: String], linePrefix: String = "") {
         let own = own["style"]?["properties"]?.objectValue ?? [:]
         func text(_ key: String) -> String? {
             for value in [own[key], theme?["properties"]?[key]] {
@@ -577,15 +578,16 @@ public struct MarkStyle: Equatable, Sendable {
         func name(_ key: String) -> String {
             text(key)?.components(separatedBy: ".").last ?? ""
         }
-        self.color = color("line-color")
+        self.color = color(linePrefix + "line-color")
         fill = color("svg:fill")
         textColor = color("fo:color")
         fontSize = SheetStyles.number(text("fo:font-size").map(JSONValue.string))
         textTransform = text("fo:text-transform")
-        width = text("line-width").flatMap {
+        width = text(linePrefix + "line-width").flatMap {
             Double($0.replacingOccurrences(of: "pt", with: ""))
         } ?? 2
-        let line = text("line-pattern") ?? "solid"
+        let line = text(linePrefix + "line-pattern") ?? "solid"
+        if line == "none" { width = 0 }
         isHandDrawn = line.hasPrefix("handdrawn")
         pattern = LineStyle.Pattern(
             rawValue: line.replacingOccurrences(of: "handdrawn-", with: "")) ?? .solid

@@ -69,7 +69,10 @@ extension DocumentState {
         guard canAddFreeTopic else { NSSound.beep(); return }
         let new = Topic(title: "自由主題",
                         position: TopicPosition(x: Double(point.x), y: Double(point.y)))
-        mutateSheet("新增自由主題") { $0.rootTopic.detachedChildren.append(new) }
+        mutateSheet("新增自由主題") { sheet in
+            sheet.rootTopic.detachedChildren.append(new)
+            sheet.assignZones(to: [new.id], centers: [new.id: LayoutPoint(x: Double(point.x), y: Double(point.y))])
+        }
         setTopicSelectionAfterInsert([new.id], edit: true)
     }
 
@@ -199,6 +202,12 @@ extension DocumentState {
             }
             select(topicId: first.flatMap { topic!.children.indices.contains($0) ? topic!.children[$0].id : nil }
                    ?? owner)
+            return
+        case .zone(let id):
+            // What lies in it stays.
+            let inside = sheet.zones.first { $0.id == id }?.topicIds ?? []
+            mutateSheet("刪除專區") { $0.zones.removeAll { $0.id == id } }
+            select(topicIds: inside.isEmpty ? [visibleRootId] : inside)
             return
         case nil: break
         }
@@ -375,6 +384,8 @@ extension DocumentState {
             }
             sheet.rootTopic.makeFree(ids: topicIds.filter { positions[$0] != nil && !free.contains($0) },
                                      at: positions)
+            sheet.assignZones(to: Set(positions.keys),
+                              centers: positions.mapValues { LayoutPoint(x: $0.x, y: $0.y) })
         }
     }
 

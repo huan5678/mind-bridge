@@ -677,6 +677,48 @@ struct BoundaryPanel: View {
     }
 }
 
+struct ZonePanel: View {
+    @ObservedObject var state: DocumentState
+    let id: String
+
+    var body: some View {
+        if let zone = state.sheet.zones.first(where: { $0.id == id }) {
+            let style = state.sheet.style(of: zone)
+            InspectorSection("標題") {
+                CommittedField("專區標題", text: zone.title) { title in state.updateZone(id: id) { $0.title = title } }
+                    .id(id)
+                Text(zone.topicIds.isEmpty ? "把自由主題拖進來，移動專區時會一起移動。"
+                     : "裡面有 \(zone.topicIds.count) 個自由主題，會跟著專區移動。")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            InspectorSection("外觀") {
+                InspectorRow("線條顏色") {
+                    ColorField(shown: style.color ?? "#8A9099", isCustom: true, label: "線條顏色") { set("border-line-color", $0) }
+                }
+                InspectorRow("底色") {
+                    ColorField(shown: style.fill ?? "#FFFFFF", isCustom: true, label: "底色") { set("svg:fill", $0) }
+                }
+                InspectorRow("樣式") {
+                    LinePatternPickers(pattern: style.pattern, width: max(style.width, 1)) { set("border-" + $0, $1) }
+                }
+            }
+            InspectorSection("大小") {
+                SwitchRow("跟著內容調整大小", isOn: zone.fitsContent) { state.setZoneFitsContent(id: id, $0) }
+                SwitchRow("收合，只顯示標題", isOn: zone.isFolded) { folded in
+                    state.updateZone(id: id, folded ? "收合專區" : "展開專區") { $0.isFolded = folded }
+                }
+            }
+            Button("刪除專區", role: .destructive) { state.deleteSelected() }
+                .help("只刪除專區，裡面的主題會留下")
+        }
+    }
+
+    private func set(_ key: String, _ value: String?) {
+        state.updateZone(id: id) { setMarkStyle(&$0.rawFields, key, value) }
+    }
+}
+
 struct LinePatternPickers: View {
     let pattern: LineStyle.Pattern
     let width: Double

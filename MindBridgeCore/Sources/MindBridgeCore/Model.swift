@@ -496,6 +496,7 @@ public struct Sheet: Equatable, Sendable {
     public var title: String
     public var rootTopic: Topic
     public var relationships: [Relationship]
+    public var zones: [Zone]
     /// Sheet theme object, preserved verbatim.
     public var theme: JSONValue?
     public var rawFields: [String: JSONValue]
@@ -504,9 +505,10 @@ public struct Sheet: Equatable, Sendable {
                 title: String = "",
                 rootTopic: Topic,
                 relationships: [Relationship] = [],
+                zones: [Zone] = [],
                 theme: JSONValue? = nil,
                 rawFields: [String: JSONValue] = [:]) {
-        self.id = id; self.title = title; self.rootTopic = rootTopic
+        self.id = id; self.title = title; self.rootTopic = rootTopic; self.zones = zones
         self.relationships = relationships; self.theme = theme; self.rawFields = rawFields
     }
 

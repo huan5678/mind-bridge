@@ -84,7 +84,7 @@ public struct XMindParser: Sendable {
 
 public enum XMindJSONParser {
     private static let sheetKnownKeys: Set<String> = [
-        "id", "class", "title", "rootTopic", "relationships", "theme",
+        "id", "class", "title", "rootTopic", "relationships", "zones", "theme",
     ]
     private static let topicKnownKeys: Set<String> = [
         "id", "class", "title", "children", "labels", "markers", "notes",
@@ -144,6 +144,7 @@ public enum XMindJSONParser {
             title: object["title"]?.stringValue ?? "",
             rootTopic: try parseTopic(rootValue),
             relationships: relationships,
+            zones: (object["zones"]?.arrayValue ?? []).compactMap(Zone.init(json:)),
             theme: object["theme"],
             rawFields: object.filter { !sheetKnownKeys.contains($0.key) })
     }

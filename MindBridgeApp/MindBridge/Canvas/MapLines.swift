@@ -18,6 +18,7 @@ struct MapLines: View {
             var faint = context
             faint.opacity = 0.25
             let sidedTimelines = sidedTimelines
+            for zone in layout.zones { draw(zone, in: context) }
             for boundary in layout.boundaries {
                 draw(boundary, in: faded.contains(boundary.ownerId) ? faint : context)
             }
@@ -175,6 +176,50 @@ struct MapLines: View {
 
     private var textColor: Color {
         sheet.themeBackgroundColor == nil ? .primary : SheetStyles.isDark(sheet) ? .white : .black
+    }
+
+    // MARK: Zones
+
+    /// The tab above a zone, in map units; the canvas needs it for clicks.
+    static func zoneTitleSize(_ zone: Zone) -> CGSize {
+        let text = zoneTitle(zone) as NSString
+        return CGSize(width: ceil(text.size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium)]).width) + 22,
+                      height: 24)
+    }
+
+    private static func zoneTitle(_ zone: Zone) -> String {
+        zone.isFolded ? "▸ \(zone.title)（\(zone.topicIds.count)）" : zone.title.isEmpty ? "專區" : zone.title
+    }
+
+    private func draw(_ zone: ZoneFrame, in context: GraphicsContext) {
+        guard var model = sheet.zones.first(where: { $0.id == zone.zoneId }) else { return }
+        model.isFolded = zone.isFolded
+        let style = sheet.style(of: model), area = rect(zone.frame), isSelected = selected == .zone(zone.zoneId)
+        let tint = Color(hex: style.color) ?? .secondary
+        if !zone.isFolded {
+            var path = Path(roundedRect: area, cornerRadius: 4 * scale)
+            if style.isHandDrawn { path = path.handDrawn(seed: zone.zoneId.stableSeed, amplitude: 1.5 * scale) }
+            if let fill = Color(hex: style.fill) { context.fill(path, with: .color(fill)) }
+            if style.width > 0 { context.stroke(path, with: .color(tint), style: stroke(style.width, style.pattern)) }
+            if isSelected {
+                context.stroke(Path(roundedRect: area.insetBy(dx: -4, dy: -4), cornerRadius: 6), with: .color(.accentColor), lineWidth: 1.5)
+            }
+        }
+        let size = Self.zoneTitleSize(model)
+        let tab = CGRect(x: area.minX, y: area.minY - ZoneFrame.titleHeight * scale,
+                         width: size.width * scale, height: size.height * scale)
+        let ink: Color
+        if style.width > 0 {
+            context.fill(Path(roundedRect: tab, cornerRadius: 5 * scale), with: .color(tint))
+            ink = Color(hex: style.textColor ?? HexColor.contrastingTextColor(forFill: style.color ?? "#8A9099")) ?? .white
+        } else {
+            ink = Color(hex: style.textColor) ?? textColor
+        }
+        if isSelected, zone.isFolded {
+            context.stroke(Path(roundedRect: tab.insetBy(dx: -4, dy: -4), cornerRadius: 7), with: .color(.accentColor), lineWidth: 1.5)
+        }
+        context.draw(Text(Self.zoneTitle(model).transformed(style.textTransform))
+            .font(.system(size: 12 * scale, weight: .medium)).foregroundColor(ink), at: CGPoint(x: tab.midX, y: tab.midY))
     }
 
     // MARK: Boundaries

@@ -96,6 +96,10 @@ extension Sheet {
             new.end2Id = map[old.end2Id] ?? old.end2Id
             return new
         }
+        for index in copy.zones.indices {
+            copy.zones[index].id = Topic.makeId()
+            copy.zones[index].topicIds = zones[index].topicIds.map { map[$0] ?? $0 }
+        }
         return copy
     }
 }

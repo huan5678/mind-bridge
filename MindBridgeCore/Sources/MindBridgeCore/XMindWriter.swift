@@ -91,6 +91,9 @@ public struct XMindWriter: Sendable {
         } else {
             object.removeValue(forKey: "relationships")
         }
+        var tidy = sheet
+        tidy.tidyZones()
+        if !tidy.zones.isEmpty { object["zones"] = .array(tidy.zones.map(\.json)) }
         return .object(object)
     }
 

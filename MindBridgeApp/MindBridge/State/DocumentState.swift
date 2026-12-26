@@ -19,6 +19,7 @@ enum ContentField { case label, note, link }
 enum CanvasMark: Equatable {
     case relationship(String)
     case boundary(ownerId: String, id: String)
+    case zone(String)
 }
 
 /// Central editing state of one document window. Every change to the
@@ -78,6 +79,8 @@ final class DocumentState: ObservableObject {
     weak var titleEditor: TitleTextView?
     /// Width being dragged, shown before it is stored.
     private var draftWidth: (id: String, width: Double)?
+    /// A zone being dragged, likewise.
+    private var draftZone: ((inout Sheet) -> Void)?
 
     /// Told about every change; see MindBridgeDocument.
     weak var document: MindBridgeDocument?
@@ -115,14 +118,17 @@ final class DocumentState: ObservableObject {
         }
         var shown = background.map(sheet.withBackground) ?? sheet
         for id in peeked { shown.rootTopic.update(id: id) { $0.collapsed = false } }
+        for index in shown.zones.indices where peeked.contains(shown.zones[index].id) { shown.zones[index].isFolded = false }
         let styles = SheetStyles(sheet: shown)
         var visible = shown
         if let focusedBranchId, let branch = shown.rootTopic.find(id: focusedBranchId) {
             visible.rootTopic = branch
             visible.rootTopic.collapsed = false
+            visible.zones = []
             visible.rootTopic.structureClass = branch.structureClass
                 ?? sheet.effectiveStructure(of: branch.id).defaultStructureClass
         }
+        draftZone?(&visible)
         if let draftWidth {
             visible.rootTopic.update(id: draftWidth.id) {
                 $0.rawFields["customWidth"] = .number(draftWidth.width)
@@ -221,7 +227,16 @@ final class DocumentState: ObservableObject {
     /// Change the active sheet as one undo step.
     func mutateSheet(_ label: String, _ change: (inout Sheet) -> Void) {
         let index = activeSheetIndex
-        mutate(label) { change(&$0.sheets[index]) }
+        mutate(label) {
+            change(&$0.sheets[index])
+            $0.sheets[index].tidyZones()
+        }
+    }
+
+    /// Finish the last step with what only the layout could tell.
+    func amendSheet(_ change: (inout Sheet) -> Void) {
+        change(&workbook.sheets[activeSheetIndex])
+        revision += 1
     }
 
     private func registerUndo(_ snapshot: Snapshot, label: String) {
@@ -259,6 +274,8 @@ final class DocumentState: ObservableObject {
             selectedMark = nil
         case .boundary(let owner, let id)
             where sheet.rootTopic.find(id: owner)?.boundaries.contains { $0.id == id } != true:
+            selectedMark = nil
+        case .zone(let id) where !sheet.zones.contains { $0.id == id }:
             selectedMark = nil
         default: break
         }
@@ -378,6 +395,7 @@ final class DocumentState: ObservableObject {
             if topic.collapsed { collapsed.append(topic.id) }
             parent = sheet.rootTopic.parent(of: topic.id)
         }
+        if let zone = foldedZone(of: topicId) { collapsed.append(zone.id) }
         if !peeked.isSuperset(of: collapsed) { peeked.formUnion(collapsed) }
         select(topicId: topicId)
         if !isOnScreen(topicId) { center(on: topicId) }
@@ -480,6 +498,12 @@ final class DocumentState: ObservableObject {
 
     func previewWidth(topicId: String, _ width: Double) {
         draftWidth = (topicId, min(max(width, 40), 1200).rounded())
+        revision += 1
+        objectWillChange.send()
+    }
+
+    func previewZone(_ change: ((inout Sheet) -> Void)?) {
+        draftZone = change
         revision += 1
         objectWillChange.send()
     }

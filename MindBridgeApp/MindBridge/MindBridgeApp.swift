@@ -166,6 +166,8 @@ struct MindBridgeCommands: Commands {
                 Button("上方同級主題（⇧Return）") { state?.addSibling(to: nil, before: true) }
                 Button("父主題（⌘Return）") { state?.addParent(to: nil) }
                 Button("自由主題") { state?.addFreeTopicInView() }.disabled(state?.canAddFreeTopic != true)
+                Button("專區") { state?.addZone() }
+                    .disabled(state?.canAddFreeTopic != true || state?.viewMode != .canvas)
                 Divider()
                 Button("關聯線") { state?.startRelationship() }
                     .keyboardShortcut("r", modifiers: [.command, .shift])

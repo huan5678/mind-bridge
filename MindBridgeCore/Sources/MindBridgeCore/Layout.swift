@@ -221,6 +221,7 @@ public struct LayoutResult: Equatable, Sendable {
     /// Column titles of a matrix (its children's labels).
     public var tableHeaders: [TableHeader] = []
     public var boundaries: [BoundaryFrame] = []
+    public var zones: [ZoneFrame] = []
     /// How each mind map divided its branches, for `LayoutEngine.keeping`.
     public var splits: [String: MindMapSplit] = [:]
 }
@@ -334,7 +335,12 @@ public struct LayoutEngine: Sendable {
 
         // Free topics: honour stored position, otherwise stack below bounds.
         var fallbackY = (result.frames.values.map(\.maxY).max() ?? 0) + options.verticalGap * 2
+        let folded = sheet.topicIdsInFoldedZones
         for free in sheet.freeTopics {
+            if folded.contains(free.id) {
+                free.walk { hidden.insert($0.id) }
+                continue
+            }
             collectHidden(free, into: &hidden)
             let sub = layoutSubtree(free, inherited: .logic, measurer: measurer)
             if let position = free.position, let frame = sub.frames[free.id] {
@@ -348,10 +354,33 @@ public struct LayoutEngine: Sendable {
             }
         }
 
+        let zones = sheet.zones.map { zone -> ZoneFrame in
+            guard zone.fitsContent, !zone.isFolded else {
+                return ZoneFrame(zoneId: zone.id, frame: zone.frame, isFolded: zone.isFolded)
+            }
+            var ids: Set<String> = []
+            for topic in sheet.freeTopics where zone.topicIds.contains(topic.id) { topic.walk { ids.insert($0.id) } }
+            var inside = Placed()
+            inside.frames = result.frames.filter { ids.contains($0.key) }
+            inside.boundaries = result.boundaries.filter { ids.contains($0.ownerId) }
+            let area = inside.sealed().bounds
+            return ZoneFrame(zoneId: zone.id, frame: inside.frames.isEmpty ? zone.frame : LayoutRect(
+                origin: LayoutPoint(x: area.minX - 20, y: area.minY - 20),
+                size: LayoutSize(width: area.size.width + 40, height: area.size.height + 40)), isFolded: false)
+        }
+        // The zones count for the size of the map, their titles included.
+        result.boxes += zones.map { zone in
+            LayoutRect(origin: LayoutPoint(x: zone.frame.minX, y: zone.frame.minY - ZoneFrame.titleHeight),
+                       size: LayoutSize(width: zone.isFolded ? 120 : zone.frame.size.width,
+                                        height: (zone.isFolded ? 0 : zone.frame.size.height) + ZoneFrame.titleHeight))
+        }
+        let bounds = result.sealed().bounds
+        result.boxes.removeLast(zones.count)
+
         return LayoutResult(frames: result.frames, connectors: result.connectors,
-                            bounds: result.sealed().bounds, hiddenTopicIds: hidden,
+                            bounds: bounds, hiddenTopicIds: hidden,
                             cellTopicIds: result.cells, tableBoxes: result.boxes,
-                            tableHeaders: result.headers, boundaries: result.boundaries,
+                            tableHeaders: result.headers, boundaries: result.boundaries, zones: zones,
                             splits: result.splits)
     }
 

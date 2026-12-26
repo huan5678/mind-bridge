@@ -53,6 +53,7 @@ struct CanvasView: View {
             let size = geometry.size
             ZStack {
                 background(size)
+                zones(size)
                 MapLines(sheet: state.shownSheet, layout: state.layout, styles: state.styles,
                          faded: fadedIds,
                          scale: state.scale, place: { screen($0, size) },
@@ -62,6 +63,7 @@ struct CanvasView: View {
                 dragFeedback(size)
                 quickBar(size)
                 controlHandles(size)
+                zoneHandles(size)
                 if let marquee {
                     Rectangle().fill(Color.accentColor.opacity(0.12))
                         .overlay(Rectangle().stroke(Color.accentColor, lineWidth: 1))
@@ -231,6 +233,7 @@ struct CanvasView: View {
                     state.addFreeTopic(at: CGPoint(x: point.x, y: point.y))
                 }
                 .disabled(!state.canAddFreeTopic)
+                Button("在此新增專區") { state.addZone(at: world(pointer, size)) }.disabled(!state.canAddFreeTopic)
                 Button("貼上") { state.paste() }
                 Divider()
                 Button("適應畫面") { state.fitToView() }
@@ -242,6 +245,103 @@ struct CanvasView: View {
             }
         }
         .accessibilityLabel("畫布")
+    }
+
+    // MARK: Zones
+
+    /// What takes the clicks on zones; MapLines draws them.
+    private func zones(_ size: CGSize) -> some View {
+        ForEach(state.layout.zones.sorted { $0.frame.size.width > $1.frame.size.width }, id: \.zoneId) { zone in
+            let model = state.shownSheet.zones.first { $0.id == zone.zoneId }
+            let area = screen(zone.frame, size), tab = model.map(MapLines.zoneTitleSize) ?? .zero
+            let title = CGRect(x: area.minX, y: area.minY - ZoneFrame.titleHeight * state.scale,
+                               width: tab.width * state.scale, height: tab.height * state.scale)
+            if !zone.isFolded { zoneArea(zone.zoneId, area, size, isTitle: false) }
+            zoneArea(zone.zoneId, title, size, isTitle: true)
+        }
+    }
+
+    private func zoneArea(_ id: String, _ area: CGRect, _ size: CGSize, isTitle: Bool) -> some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .frame(width: area.width, height: area.height)
+            .onTapGesture(coordinateSpace: .named(Self.space)) { location in
+                canvasFocused = true
+                if let mark = mark(at: location, size) {
+                    state.select(mark: mark)
+                } else if isDoubleClick {
+                    let point = world(location, size)
+                    if isTitle { state.toggleZone(id: id) } else { state.addFreeTopic(at: CGPoint(x: point.x, y: point.y)) }
+                } else {
+                    state.select(mark: .zone(id))
+                }
+            }
+            .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.space))
+                .onChanged { value in
+                    let dx = value.translation.width / state.scale, dy = value.translation.height / state.scale
+                    state.previewZone { $0.moveZone(id: id, dx: dx, dy: dy) }
+                }
+                .onEnded { value in
+                    let dx = value.translation.width / state.scale, dy = value.translation.height / state.scale
+                    state.previewZone(nil)
+                    state.select(mark: .zone(id))
+                    state.mutateSheet("移動專區") { $0.moveZone(id: id, dx: dx, dy: dy) }
+                })
+            .contextMenu {
+                let folded = state.sheet.zones.first { $0.id == id }?.isFolded == true
+                Button(folded ? "展開專區" : "收合專區") { state.toggleZone(id: id) }
+                if !isTitle {
+                    Button("在此新增自由主題") {
+                        let point = world(pointer, size)
+                        state.addFreeTopic(at: CGPoint(x: point.x, y: point.y))
+                    }
+                }
+                Divider()
+                markMenu(.zone(id))
+            }
+            .position(x: area.midX, y: area.midY)
+            .accessibilityElement()
+            .accessibilityLabel("專區 \(state.sheet.zones.first { $0.id == id }?.title ?? "")")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { state.select(mark: .zone(id)) }
+            // Once is enough for the title and the area.
+            .accessibilityHidden(!isTitle)
+    }
+
+    /// Corners of the selected zone, for its size.
+    @ViewBuilder private func zoneHandles(_ size: CGSize) -> some View {
+        if case .zone(let id) = state.selectedMark, let zone = state.sheet.zones.first(where: { $0.id == id }), !zone.fitsContent,
+           let shown = state.layout.zones.first(where: { $0.zoneId == id }), !shown.isFolded {
+            let area = screen(shown.frame, size)
+            ForEach(0..<4, id: \.self) { corner in
+                let left = corner % 2 == 0, top = corner < 2
+                Circle().fill(Color.white)
+                    .overlay(Circle().stroke(Color.accentColor, lineWidth: 2))
+                    .frame(width: 11, height: 11)
+                    .contentShape(Circle().inset(by: -6))
+                    .position(x: left ? area.minX : area.maxX, y: top ? area.minY : area.maxY)
+                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.space))
+                        .onChanged { value in
+                            state.previewZone { Self.resize(&$0, id, left, top, value.translation, state.scale) }
+                        }
+                        .onEnded { value in
+                            state.previewZone(nil)
+                            state.mutateSheet("變更專區大小") { Self.resize(&$0, id, left, top, value.translation, state.scale) }
+                        })
+                    .accessibilityLabel("調整專區大小")
+            }
+        }
+    }
+
+    private static func resize(_ sheet: inout Sheet, _ id: String, _ left: Bool, _ top: Bool,
+                               _ translation: CGSize, _ scale: CGFloat) {
+        guard let index = sheet.zones.firstIndex(where: { $0.id == id }) else { return }
+        let old = sheet.zones[index].frame
+        let dx = translation.width / scale, dy = translation.height / scale
+        let width = max(old.size.width + (left ? -dx : dx), 60), height = max(old.size.height + (top ? -dy : dy), 40)
+        sheet.zones[index].frame = LayoutRect(
+            origin: LayoutPoint(x: left ? old.maxX - width : old.minX, y: top ? old.maxY - height : old.minY),
+            size: LayoutSize(width: width, height: height))
     }
 
     @ViewBuilder private func markMenu(_ mark: CanvasMark) -> some View {

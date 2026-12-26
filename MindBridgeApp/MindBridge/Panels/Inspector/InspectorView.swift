@@ -65,6 +65,10 @@ struct InspectorView: View {
             title("外框", icon: "square.dashed")
             BoundaryPanel(state: state, ownerId: owner, id: id)
         }
+        case (.style, .zone(let id), _): scroll {
+            title("專區", icon: "rectangle.inset.filled")
+            ZonePanel(state: state, id: id)
+        }
         case (.style, nil, let topic?): scroll {
             SummaryRangeSection(state: state, topicId: topic.id)
             StylePanel(state: state, topic: topic)
