@@ -54,6 +54,19 @@ enum Prefs {
         set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: customThemesKey) }
     }
 
+    static let customStylesKey = "mindbridge.customStyles"
+
+    /// Kept as an .xtheme file.
+    static var customStyles: [MapStyle] {
+        get { UserDefaults.standard.data(forKey: customStylesKey).flatMap { try? MapStyle.read($0) } ?? [] }
+        set {
+            UserDefaults.standard.set(newValue.isEmpty ? nil : try? MapStyle.file(newValue), forKey: customStylesKey)
+            if defaultSkeleton.value.hasPrefix("CUSTOM-"), !newValue.contains(where: { $0.id == defaultSkeleton.value }) {
+                UserDefaults.standard.removeObject(forKey: defaultSkeleton.key)
+            }
+        }
+    }
+
     static var allThemes: [MapTheme] { customThemes + Themes.all }
 
     static var appAccent: Color {
@@ -72,6 +85,7 @@ enum Prefs {
 
     /// New sheets start with the preferred look.
     static func styled(_ sheet: Sheet) -> Sheet {
+        if let own = customStyles.first(where: { $0.id == defaultSkeleton.value }) { return own.applied(to: sheet) }
         let theme = allThemes.first { $0.id == defaultTheme.value } ?? Themes.classic
         let skeleton = MapSkeleton.all.first { $0.id == defaultSkeleton.value }
         let themed = theme.applied(to: sheet)

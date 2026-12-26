@@ -9,7 +9,9 @@ struct SheetPanel: View {
     private var canvasBackground = Prefs.canvasBackground.defaultValue
     /// Read through `Prefs`; here so that the panel notices changes.
     @AppStorage(Prefs.customThemesKey) private var customThemes: Data?
+    @AppStorage(Prefs.customStylesKey) private var customStyles: Data?
     @State private var resetsTopics = false
+    @State private var namedStyle: MapStyle?
     @State private var editedTheme: MapTheme?
     @State private var removedWatermark: Watermark?
 
@@ -48,22 +50,40 @@ struct SheetPanel: View {
         InspectorSection("風格與配色") {
             let skeletonId = sheet.theme?["skeletonId"]?.stringValue
             let themeId = sheet.theme?["id"]?.stringValue
-            DropDown(name: "風格", value: MapSkeleton.all.first { $0.id == skeletonId }?.name ?? "檔案原本的風格",
-                     background: sheet.themeBackgroundColor) {
-                // One side only: larger, so shapes and lines show.
-                LookPreview(theme: sheet.theme, structure: .logic) { $0 }
-            } content: {
-                grid(columns: 3) {
-                    ForEach(MapSkeleton.all) { skeleton in
-                        LookCard(isOn: skeletonId == skeleton.id, name: skeleton.name,
-                                 background: sheet.themeBackgroundColor) {
-                            LookPreview(theme: sheet.theme, structure: .logic, skeleton.applied)
-                        } action: { state.applySkeleton(skeleton) }
+            let ownStyles = Prefs.customStyles
+            let ownStyle = ownStyles.first { $0.id == skeletonId }
+            HStack(spacing: 8) {
+                DropDown(name: "風格", value: ownStyle?.name ?? MapSkeleton.all.first { $0.id == skeletonId }?.name ?? "檔案原本的風格",
+                         background: sheet.themeBackgroundColor) {
+                    // One side only: larger, so shapes and lines show.
+                    LookPreview(theme: sheet.theme, structure: .logic) { $0 }
+                } content: {
+                    if !ownStyles.isEmpty {
+                        Text("我的風格").font(.headline)
+                        grid(columns: 3) { styleCards(ownStyles, skeletonId) }
+                        Toggle("同時清除手動設定的樣式", isOn: $resetsTopics).toggleStyle(.checkbox)
+                        Text("內建風格").font(.headline)
                     }
+                    grid(columns: 3) {
+                        ForEach(MapSkeleton.all) { skeleton in
+                            LookCard(isOn: skeletonId == skeleton.id, name: skeleton.name,
+                                     background: sheet.themeBackgroundColor) {
+                                LookPreview(theme: sheet.theme, structure: .logic, skeleton.applied)
+                            } action: { state.applySkeleton(skeleton) }
+                        }
+                    }
+                    HStack {
+                        Button("匯入風格…") { StyleFiles.importStyles() }
+                        if !ownStyles.isEmpty { Button("匯出我的風格…") { StyleFiles.export(ownStyles) } }
+                    }
+                }
+                PlusButton(name: "把目前的樣子存成自己的風格") {
+                    namedStyle = MapStyle(name: "我的風格 \(ownStyles.count + 1)", from: sheet)
                 }
             }
             HStack(spacing: 8) {
-                DropDown(name: "配色", value: Prefs.allThemes.first { $0.id == themeId }?.name ?? "檔案原本的配色",
+                DropDown(name: "配色", value: Prefs.allThemes.first { $0.id == themeId }?.name
+                            ?? (themeId == ownStyle?.id ? ownStyle?.name : nil) ?? "檔案原本的配色",
                          background: sheet.themeBackgroundColor) {
                     LookPreview(theme: sheet.theme) { $0 }
                 } content: {
@@ -75,14 +95,7 @@ struct SheetPanel: View {
                     grid(columns: 4) { themeCards(Themes.all, themeId, isCustom: false) }
                     Toggle("同時清除手動設定的顏色", isOn: $resetsTopics).toggleStyle(.checkbox)
                 }
-                Button { editedTheme = newTheme } label: {
-                    Image(systemName: "plus").frame(width: 30, height: 52).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.12)))
-                .help("新增自己的配色")
-                .accessibilityLabel("新增自己的配色")
+                PlusButton(name: "新增自己的配色") { editedTheme = newTheme }
             }
         }
         .sheet(item: $editedTheme) { theme in
@@ -96,6 +109,37 @@ struct SheetPanel: View {
                 }
                 state.applyTheme(saved, resettingTopics: resetsTopics)
             }
+        }
+        .sheet(item: $namedStyle) { style in
+            StyleNameView(style: style) { saved in
+                namedStyle = nil
+                guard let saved else { return }
+                if let index = Prefs.customStyles.firstIndex(where: { $0.id == saved.id }) {
+                    Prefs.customStyles[index] = saved
+                } else {
+                    Prefs.customStyles.append(saved)
+                }
+            }
+        }
+    }
+
+    private func styleCards(_ styles: [MapStyle], _ current: String?) -> some View {
+        ForEach(styles) { style in
+            LookCard(isOn: current == style.id, name: style.name, background: style.applied(to: sheet).themeBackgroundColor) {
+                LookPreview(theme: sheet.theme, structure: .logic) { style.applied(to: $0) }
+            } action: { state.applyStyle(style, resettingTopics: resetsTopics) }
+                .overlay(alignment: .topTrailing) {
+                    CardMenu(name: style.name) {
+                        Button("重新命名…") { namedStyle = style }
+                        Button("換成這張圖目前的樣子") {
+                            guard let index = Prefs.customStyles.firstIndex(where: { $0.id == style.id }) else { return }
+                            Prefs.customStyles[index] = MapStyle(id: style.id, name: style.name, from: sheet)
+                        }
+                        Button("匯出…") { StyleFiles.export([style]) }
+                        Divider()
+                        Button("刪除", role: .destructive) { Prefs.customStyles.removeAll { $0.id == style.id } }
+                    }
+                }
         }
     }
 
@@ -120,13 +164,10 @@ struct SheetPanel: View {
             } action: { state.applyTheme(theme, resettingTopics: resetsTopics) }
                 .overlay(alignment: .topTrailing) {
                     if isCustom {
-                        Menu {
+                        CardMenu(name: theme.name) {
                             Button("編輯…") { editedTheme = theme }
                             Button("刪除", role: .destructive) { Prefs.customThemes.removeAll { $0.id == theme.id } }
-                        } label: { Image(systemName: "ellipsis.circle.fill") }
-                            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-                            .fixedSize().padding(5)
-                            .accessibilityLabel("「\(theme.name)」的選項")
+                        }
                     }
                 }
         }
@@ -278,6 +319,36 @@ struct SwitchRow: View {
                 .toggleStyle(.switch).controlSize(.small).labelsHidden()
         }
         .help(help)
+    }
+}
+
+/// Beside a DropDown, for adding a choice of one's own.
+private struct PlusButton: View {
+    let name: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "plus").frame(width: 30, height: 52).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.12)))
+        .help(name)
+        .accessibilityLabel(name)
+    }
+}
+
+/// "…" on the card of a choice of one's own.
+private struct CardMenu<Items: View>: View {
+    let name: String
+    @ViewBuilder let items: () -> Items
+
+    var body: some View {
+        Menu(content: items) { Image(systemName: "ellipsis.circle.fill") }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .fixedSize().padding(5)
+            .accessibilityLabel("「\(name)」的選項")
     }
 }
 

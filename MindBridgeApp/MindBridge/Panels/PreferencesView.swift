@@ -104,11 +104,20 @@ struct PreferencesView: View {
                 Button("使用系統顏色") { accent = "" }.disabled(accent.isEmpty)
             }
             Section("新的心智圖") {
-                Picker("配色", selection: $defaultTheme) {
-                    ForEach(Prefs.allThemes) { Text($0.name).tag($0.id) }
-                }
                 Picker("風格", selection: $defaultSkeleton) {
+                    let own = Prefs.customStyles
+                    if !own.isEmpty {
+                        ForEach(own) { Text($0.name).tag($0.id) }
+                        Divider()
+                    }
                     ForEach(MapSkeleton.all) { Text($0.name).tag($0.id) }
+                }
+                if defaultSkeleton.hasPrefix("CUSTOM-") {
+                    LabeledContent("配色", value: "跟著自己的風格")
+                } else {
+                    Picker("配色", selection: $defaultTheme) {
+                        ForEach(Prefs.allThemes) { Text($0.name).tag($0.id) }
+                    }
                 }
             }
             Section("畫布") {

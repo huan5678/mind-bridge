@@ -597,6 +597,11 @@ extension DocumentState {
         refit()
     }
 
+    func applyStyle(_ style: MapStyle, resettingTopics: Bool = false) {
+        mutateSheet("套用風格「\(style.name)」") { $0 = style.applied(to: $0, resettingTopics: resettingTopics) }
+        refit()
+    }
+
     /// Change properties of one class of the sheet theme ("map", …).
     func setThemeProperties(_ topicClass: String, _ label: String, _ values: [String: String?]) {
         mutateSheet(label) { sheet in
