@@ -29,7 +29,8 @@ final class MindBridgeDocument: ReferenceFileDocument {
     static var readableContentTypes: [UTType] { [.xmindWorkbook] }
 
     /// What was read or created. The window edits a copy in its state.
-    let original: Workbook
+    private(set) var original: Workbook
+    private(set) var passwordHint = ""
 
     // Saving asks for a snapshot on a background thread while the main
     // thread waits for it, so the state hands every change over as it
@@ -37,6 +38,10 @@ final class MindBridgeDocument: ReferenceFileDocument {
     private let lock = NSLock()
     private var latest: Workbook
     private var thumbnail: Data?
+    /// The file as it is, until its password has been entered.
+    private var locked: Data?
+
+    var isLocked: Bool { lock.withLock { locked != nil } }
 
     /// New untitled document, with the contents queued for it if any.
     init() {
@@ -47,24 +52,51 @@ final class MindBridgeDocument: ReferenceFileDocument {
     func update(_ workbook: Workbook) { lock.withLock { latest = workbook } }
     func update(thumbnail data: Data?) { lock.withLock { thumbnail = data ?? thumbnail } }
 
-    init(configuration: ReadConfiguration) throws {
+    convenience init(configuration: ReadConfiguration) throws {
         guard let data = configuration.file.regularFileContents else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        original = try XMindParser().parse(data: data)
+        try self.init(data: data)
+    }
+
+    init(data: Data) throws {
+        do {
+            original = try XMindParser().parse(data: data)
+        } catch XMindParseError.encrypted(let hint) {
+            original = Self.newWorkbook()
+            passwordHint = hint
+            locked = data
+        }
         latest = original
     }
 
-    func snapshot(contentType: UTType) throws -> Workbook {
+    /// Throws when the password is wrong.
+    func unlock(password: String) throws {
+        guard let data = lock.withLock({ locked }) else { return }
+        let workbook = try XMindParser().parse(data: data, password: password)
+        objectWillChange.send()
+        original = workbook
+        lock.withLock { latest = workbook; locked = nil }
+    }
+
+    struct Snapshot {
+        var workbook: Workbook
+        /// Still locked: goes back to disk as it came.
+        var locked: Data?
+
+        var fileContents: Data { get throws { try locked ?? XMindWriter().write(workbook) } }
+    }
+
+    func snapshot(contentType: UTType) throws -> Snapshot {
         lock.withLock {
             var workbook = latest
             if let thumbnail { workbook.extraEntries["Thumbnails/thumbnail.png"] = thumbnail }
-            return workbook
+            return Snapshot(workbook: workbook, locked: locked)
         }
     }
 
-    func fileWrapper(snapshot: Workbook, configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: try XMindWriter().write(snapshot))
+    func fileWrapper(snapshot: Snapshot, configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: try snapshot.fileContents)
     }
 
     // MARK: Contents for the next new document

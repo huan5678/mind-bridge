@@ -363,6 +363,7 @@ private struct RecentThumbnailView: View {
     let modified: Date?
     let exists: Bool
     @State private var image: NSImage?
+    @State private var isLocked = false
 
     var body: some View {
         Group {
@@ -372,32 +373,36 @@ private struct RecentThumbnailView: View {
                     .scaledToFit()
                     .padding(8)
             } else {
-                Image(systemName: exists ? "brain" : "questionmark.folder")
+                Image(systemName: isLocked ? "lock.fill" : exists ? "brain" : "questionmark.folder")
                     .font(.system(size: 40))
                     .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: "\(url.path)|\(modified?.timeIntervalSince1970 ?? 0)") {
-            image = await Self.loadThumbnail(at: url)
+            (image, isLocked) = await Self.loadThumbnail(at: url)
         }
     }
 
     /// The picture stored in the file, or, for files saved without one,
-    /// the first sheet drawn now.
-    private static func loadThumbnail(at url: URL) async -> NSImage? {
-        let loaded = await Task.detached(priority: .utility) { () -> (NSImage?, Workbook?) in
-            guard let data = try? Data(contentsOf: url) else { return (nil, nil) }
+    /// the first sheet drawn now. A file with a password shows a lock.
+    private static func loadThumbnail(at url: URL) async -> (image: NSImage?, isLocked: Bool) {
+        let loaded = await Task.detached(priority: .utility) { () -> (image: NSImage?, workbook: Workbook?, isLocked: Bool) in
+            guard let data = try? Data(contentsOf: url) else { return (nil, nil, false) }
             if let png = XMindPackage.thumbnailData(fromPackageData: data),
-               let image = NSImage(data: png), image.size.width > 2 { return (image, nil) }
-            return (nil, try? XMindParser().parse(data: data))
+               let image = NSImage(data: png), image.size.width > 2 { return (image, nil, false) }
+            do {
+                return (nil, try XMindParser().parse(data: data), false)
+            } catch {
+                if case XMindParseError.encrypted = error { return (nil, nil, true) }
+                return (nil, nil, false)
+            }
         }.value
-        guard loaded.0 == nil, let workbook = loaded.1, let sheet = workbook.sheets.first else {
-            return loaded.0
-        }
-        return ThumbnailRenderer.render(
+        guard let workbook = loaded.workbook, let sheet = workbook.sheets.first else { return (loaded.image, loaded.isLocked) }
+        let png = ThumbnailRenderer.render(
             sheet: sheet, layout: LayoutEngine().layout(sheet: sheet, measurer: CoreTextMeasurer(sheet: sheet)),
-            entries: workbook.extraEntries, maxSide: 560).flatMap(NSImage.init(data:))
+            entries: workbook.extraEntries, maxSide: 560)
+        return (png.flatMap(NSImage.init(data:)), false)
     }
 }
 

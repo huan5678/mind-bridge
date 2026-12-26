@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Dialogs of a document window.
 enum DocumentSheet: String, Identifiable {
-    case export, quickEntry, brainstorm, templates, generate, equation
+    case export, quickEntry, brainstorm, templates, generate, equation, password
     var id: String { rawValue }
 }
 
@@ -11,6 +11,16 @@ extension Notification.Name {
     /// Menu command to a window; `object` is its DocumentState,
     /// `userInfo["sheet"]` the DocumentSheet, or nothing for search.
     static let mindBridgeShow = Notification.Name("mindBridgeShow")
+}
+
+/// A document window: the map, once the file's password has been entered
+/// if it has one.
+struct DocumentView: View {
+    @ObservedObject var document: MindBridgeDocument
+
+    var body: some View {
+        if document.isLocked { UnlockView(document: document) } else { ContentView(document: document) }
+    }
 }
 
 /// One document window: tool capsule over canvas, outline or Gantt chart,
@@ -175,6 +185,7 @@ struct ContentView: View {
         case .quickEntry: QuickEntryView(state: state, isPresented: isPresented)
         case .brainstorm: BrainstormView(state: state, isPresented: isPresented)
         case .equation: EquationEditor(state: state, topicId: state.selectedTopicId ?? state.visibleRootId, isPresented: isPresented)
+        case .password: PasswordView(state: state, isPresented: isPresented)
         case .generate:
             AIGenerateView(onCreate: { openNewDocument($0) }, isPresented: isPresented)
         case .templates:

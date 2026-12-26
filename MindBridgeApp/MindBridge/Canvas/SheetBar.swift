@@ -26,6 +26,10 @@ struct SheetBar: View {
                         .accessibilityLabel("新增圖面")
                 }
             }
+            if state.workbook.protection != nil {
+                Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(.secondary)
+                    .help("這個檔案有密碼保護").accessibilityLabel("這個檔案有密碼保護")
+            }
             Text(state.selection.count > 1
                  ? "已選 \(state.selection.count) 個，共 \(state.topicCount) 個主題"
                  : "\(state.topicCount) 個主題")

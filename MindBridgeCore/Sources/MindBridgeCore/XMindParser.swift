@@ -4,14 +4,17 @@ public enum XMindParseError: LocalizedError, Equatable {
     case notAnXMindFile
     case missingContent
     case malformedContent(String)
-    case encrypted
+    /// Protected, and no password was given.
+    case encrypted(hint: String)
+    case wrongPassword
 
     public var errorDescription: String? {
         switch self {
         case .notAnXMindFile: "這不是有效的 .xmind 檔案，或檔案已經損毀。"
         case .missingContent: "檔案裡沒有心智圖內容。"
         case .malformedContent: "心智圖內容的格式不正確，無法讀取。"
-        case .encrypted: "這個檔案有密碼保護，目前無法開啟。請先在 Xmind 移除密碼再試一次。"
+        case .encrypted: "這個檔案有密碼保護，請輸入密碼。"
+        case .wrongPassword: "密碼不正確。"
         }
     }
 }
@@ -26,7 +29,8 @@ public struct XMindParser: Sendable {
         self.archiveReader = archiveReader
     }
 
-    public func parse(data: Data) throws -> Workbook {
+    /// Throws `.encrypted` for a protected file without a password.
+    public func parse(data: Data, password: String? = nil) throws -> Workbook {
         let entries: [ZipEntry]
         do {
             entries = try archiveReader.readEntries(from: data)
@@ -35,14 +39,15 @@ public struct XMindParser: Sendable {
         }
         return try DeepStack.run {
             do {
-                return try parse(entries: entries)
+                return try parse(entries: entries, password: password)
             } catch let error as JSONParseError {
                 throw XMindParseError.malformedContent("\(error)")
             }
         }
     }
 
-    public func parse(entries: [ZipEntry]) throws -> Workbook {
+    public func parse(entries: [ZipEntry], password: String? = nil) throws -> Workbook {
+        let (entries, protection) = try FileEncryption.unlock(entries, password: password)
         var byName: [String: Data] = [:]
         for entry in entries { byName[entry.name] = entry.data }
 
@@ -54,23 +59,20 @@ public struct XMindParser: Sendable {
             extra[entry.name] = entry.data
         }
 
-        if let manifest = byName["manifest.json"].flatMap({ try? JSONCodec.parse($0) }),
-           let files = manifest["file-entries"]?.objectValue,
-           files.values.contains(where: { $0["encryption-data"] != nil }) {
-            throw XMindParseError.encrypted
-        }
-
         if let contentJSON = byName["content.json"] {
             var workbook = try XMindJSONParser.parse(
                 contentJSON: contentJSON, metadataJSON: byName["metadata.json"])
             workbook.extraEntries = extra
+            workbook.protection = protection
             for index in workbook.sheets.indices {
                 workbook.sheets[index].rootTopic.readImageSizes(from: extra)
             }
             return workbook.withUniqueIds
         }
         if let contentXML = byName["content.xml"] {
-            return try XMindXMLParser.parse(contentXML: contentXML, entries: extra).withUniqueIds
+            var workbook = try XMindXMLParser.parse(contentXML: contentXML, entries: extra)
+            workbook.protection = protection
+            return workbook.withUniqueIds
         }
         throw XMindParseError.missingContent
     }

@@ -83,7 +83,7 @@ struct MindBridgeApp: App {
 
         DocumentGroup(newDocument: { MindBridgeDocument() }) { file in
             // 回復成 brings another document object; start over with it.
-            ContentView(document: file.document).id(ObjectIdentifier(file.document)).tint(tint)
+            DocumentView(document: file.document).id(ObjectIdentifier(file.document)).tint(tint)
         }
         .defaultSize(width: 1280, height: 820)
         .commands { MindBridgeCommands() }
@@ -117,6 +117,9 @@ struct MindBridgeCommands: Commands {
         CommandGroup(after: .importExport) {
             Button("匯出…") { show(.export) }
                 .keyboardShortcut("e", modifiers: [.command, .shift]).disabled(state == nil)
+        }
+        CommandGroup(after: .saveItem) {
+            Button(state?.workbook.protection == nil ? "設定密碼…" : "變更或移除密碼…") { show(.password) }.disabled(state == nil)
         }
         CommandGroup(replacing: .printItem) {
             Button("列印…") { state.map(MapPrinter.print) }
@@ -190,10 +193,10 @@ struct MindBridgeCommands: Commands {
                 Button("圖片…") { state?.chooseImage() }
                     .keyboardShortcut("i", modifiers: [.command, .shift])
                 Button("附件…") { state?.chooseAttachment() }
+                Button("數學公式…") { state?.editEquation() }
                 Button("待辦") { state?.toggleTodo() }
                     .keyboardShortcut("t", modifiers: [.command, .option])
                 Menu("優先級") {
-                Button("數學公式…") { state?.editEquation() }
                     ForEach(1...7, id: \.self) { number in
                         Button("優先級 \(number)") { state?.setPriority(number) }
                             .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .command)

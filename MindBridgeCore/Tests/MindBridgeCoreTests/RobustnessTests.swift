@@ -31,10 +31,11 @@ final class RobustnessTests: XCTestCase {
         for content in ["[]", "{}", "[1]", "[{\"rootTopic\":", ""] {
             XCTAssertThrowsError(try XMindParser().parse(entries: package(content)), content)
         }
-        let locked = package("garbage", manifest:
-            "{\"file-entries\":{\"content.json\":{\"encryption-data\":{\"salt\":\"x\"}}}}")
-        XCTAssertThrowsError(try XMindParser().parse(entries: locked)) {
-            XCTAssertEqual($0 as? XMindParseError, .encrypted)
+        // Nonsense about how it is encrypted.
+        for method in [#""salt":"x""#, #""iteration-count":2e9,"salt":"AAAA""#, #""iteration-count":1,"size":7"#, #""iteration-count":1,"iv":"AA==""#] {
+            let locked = package("garbage", manifest: #"{"file-entries":{"content.json":{"encryption-data":{\#(method)}}}}"#)
+            XCTAssertThrowsError(try XMindParser().parse(entries: locked)) { XCTAssertEqual($0 as? XMindParseError, .encrypted(hint: "")) }
+            XCTAssertThrowsError(try XMindParser().parse(entries: locked, password: "p")) { XCTAssertEqual($0 as? XMindParseError, .wrongPassword) }
         }
     }
 

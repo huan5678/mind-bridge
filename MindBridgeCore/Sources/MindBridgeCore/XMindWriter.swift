@@ -18,7 +18,11 @@ public struct XMindWriter: Sendable {
 
     public func write(_ workbook: Workbook) throws -> Data {
         // Documents are saved on a background thread.
-        try DeepStack.run { try archiveWriter.writeEntries(makeEntries(workbook)) }
+        try DeepStack.run {
+            var entries = makeEntries(workbook)
+            if let protection = workbook.protection { entries = try FileEncryption.lock(entries, with: protection) }
+            return try archiveWriter.writeEntries(entries)
+        }
     }
 
     public func makeEntries(_ workbook: Workbook) -> [ZipEntry] {

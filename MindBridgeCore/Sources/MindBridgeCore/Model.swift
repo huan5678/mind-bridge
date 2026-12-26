@@ -569,6 +569,8 @@ public struct Workbook: Equatable, Sendable {
     /// Extra package entries (resources/, Thumbnails/…) preserved on write.
     public var extraEntries: [String: Data]
     public var sourceFormat: WorkbookSourceFormat
+    /// Set for a file that needs a password.
+    public var protection: FileProtection?
 
     public init(sheets: [Sheet],
                 activeSheetId: String? = nil,
