@@ -725,9 +725,9 @@ extension DocumentState {
         mutate("插入圖片") { workbook in
             workbook.extraEntries[name] = png
             workbook.sheets[index].rootTopic.update(id: topicId) {
-                $0.image = TopicImage(entryName: name,
-                                      width: (image.size.width * ratio).rounded(),
-                                      height: (image.size.height * ratio).rounded())
+                $0.setImage(TopicImage(entryName: name,
+                                       width: (image.size.width * ratio).rounded(),
+                                       height: (image.size.height * ratio).rounded()))
             }
         }
     }

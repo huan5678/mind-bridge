@@ -158,7 +158,7 @@ struct CoreTextMeasurer: TopicMeasuring {
         guard let image = topic.image else { return nil }
         // As large as it is, up to Xmind's limit.
         if image.width == nil, image.height == nil, let size = image.naturalSize, size.width > 0, size.height > 0 {
-            let scale = min(1, 200 / size.width, 200 / size.height)
+            let scale = topic.equation != nil ? 1 : min(1, 200 / size.width, 200 / size.height)
             return CGSize(width: size.width * scale, height: size.height * scale)
         }
         let width = image.width ?? image.height ?? 120

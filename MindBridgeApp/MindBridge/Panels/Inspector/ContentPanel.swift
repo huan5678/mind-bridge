@@ -175,7 +175,11 @@ struct ContentPanel: View {
     // MARK: Image
 
     private var image: some View {
-        InspectorSection("圖片") {
+        InspectorSection(topic.equation == nil ? "圖片" : "數學公式") {
+            if let latex = topic.equation {
+                Text(latex).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                    .lineLimit(4).textSelection(.enabled)
+            }
             if let image = topic.image, let size = CoreTextMeasurer.imageSize(topic) {
                 InspectorRow("寬度") {
                     CommitSlider("圖片寬度", value: size.width, in: 24...600) { width in
@@ -198,11 +202,18 @@ struct ContentPanel: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 HStack {
-                    Button("更換…") { state.chooseImage() }
-                    Button("移除") { state.updateSelected("移除圖片", for: topic.id) { $0.image = nil } }
+                    if topic.equation == nil {
+                        Button("更換…") { state.chooseImage() }
+                    } else {
+                        Button("編輯公式…") { state.editEquation() }
+                    }
+                    Button("移除") { state.removeImage(topicId: topic.id) }
                 }
             } else {
-                Button("插入圖片…") { state.chooseImage() }
+                HStack {
+                    Button("插入圖片…") { state.chooseImage() }
+                    Button("數學公式…") { state.editEquation() }
+                }
                 Text("也可以把圖片拖到主題上，或直接貼上。").foregroundStyle(.secondary)
                     .font(.system(size: 11))
             }

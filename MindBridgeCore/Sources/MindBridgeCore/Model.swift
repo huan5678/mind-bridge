@@ -159,8 +159,10 @@ public struct TopicImage: Equatable, Sendable {
         let tag = head[start.lowerBound...].prefix { $0 != ">" }
         func attribute(_ name: String) -> [Double] {
             guard let from = tag.range(of: " \(name)=\"") else { return [] }
-            return tag[from.upperBound...].prefix { $0 != "\"" }.split { " ,".contains($0) }
-                .compactMap { Double($0.replacingOccurrences(of: "px", with: "")) }
+            return tag[from.upperBound...].prefix { $0 != "\"" }.split { " ,".contains($0) }.compactMap {
+                // MathJax sizes formulas in x-heights.
+                $0.hasSuffix("ex") ? Double($0.dropLast(2)).map { $0 * 7.5 } : Double($0.replacingOccurrences(of: "px", with: ""))
+            }
         }
         if let width = attribute("width").first, let height = attribute("height").first {
             return LayoutSize(width: width, height: height)

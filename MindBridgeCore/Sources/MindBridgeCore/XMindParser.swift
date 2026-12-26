@@ -65,11 +65,7 @@ public struct XMindParser: Sendable {
                 contentJSON: contentJSON, metadataJSON: byName["metadata.json"])
             workbook.extraEntries = extra
             for index in workbook.sheets.indices {
-                workbook.sheets[index].rootTopic.updateAll { topic in
-                    guard let image = topic.image, image.width == nil, image.height == nil else { return }
-                    topic.image?.naturalSize = image.entryName.flatMap { extra[$0] }
-                        .flatMap(TopicImage.naturalSize(of:))
-                }
+                workbook.sheets[index].rootTopic.readImageSizes(from: extra)
             }
             return workbook.withUniqueIds
         }

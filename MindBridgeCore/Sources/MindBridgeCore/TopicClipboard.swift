@@ -28,6 +28,7 @@ public struct TopicClipboard: Sendable {
         self.topics = topics
         resources = (object["resources"]?.objectValue ?? [:])
             .compactMapValues { $0.stringValue.flatMap { Data(base64Encoded: $0) } }
+        for index in self.topics.indices { self.topics[index].readImageSizes(from: resources) }
     }
 
     public var data: Data {

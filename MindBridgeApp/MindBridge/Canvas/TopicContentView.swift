@@ -102,10 +102,14 @@ struct TopicContentView: View {
 
     @ViewBuilder private var content: some View {
         let picture = image.map { image in
-            Image(nsImage: image).resizable().scaledToFit()
+            Image(nsImage: image)
+                // Formulas are written in the colour of the text.
+                .renderingMode(topic.equation == nil ? .original : .template)
+                .resizable().scaledToFit()
+                .foregroundStyle(textColor)
                 .frame(width: (CoreTextMeasurer.imageSize(topic)?.width ?? 0) * scale,
                        height: (CoreTextMeasurer.imageSize(topic)?.height ?? 0) * scale)
-                .accessibilityLabel("圖片")
+                .accessibilityLabel(topic.equation.map { "公式 \($0)" } ?? "圖片")
         }
         switch topic.image?.align {
         case "left": HStack(spacing: 8 * scale) { picture; texts }

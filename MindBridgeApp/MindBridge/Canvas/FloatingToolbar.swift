@@ -66,6 +66,7 @@ struct FloatingToolbar: View {
         menu("plus.circle", "插入", "插入圖片、附件、自由主題") {
             Button("圖片…") { state.chooseImage() }.disabled(!hasTopic)
             Button("附件…") { state.chooseAttachment() }.disabled(!hasTopic)
+            Button("數學公式…") { state.editEquation() }.disabled(!hasTopic)
             Button("自由主題") { state.addFreeTopicInView() }.disabled(!state.canAddFreeTopic)
             if state.viewMode == .canvas {
                 Button("專區") { state.addZone() }.disabled(!state.canAddFreeTopic)

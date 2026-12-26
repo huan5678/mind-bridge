@@ -193,6 +193,7 @@ struct MindBridgeCommands: Commands {
                 Button("待辦") { state?.toggleTodo() }
                     .keyboardShortcut("t", modifiers: [.command, .option])
                 Menu("優先級") {
+                Button("數學公式…") { state?.editEquation() }
                     ForEach(1...7, id: \.self) { number in
                         Button("優先級 \(number)") { state?.setPriority(number) }
                             .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .command)

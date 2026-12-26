@@ -31,7 +31,9 @@ struct TopicMenu: View {
             Divider()
             Button("圖片…", action: on { state.chooseImage() })
             Button("附件…", action: on { state.chooseAttachment() })
+            if topic.equation == nil { Button("數學公式…", action: on { state.editEquation() }) }
         }
+        if topic.equation != nil { Button("編輯公式…", action: on { state.editEquation() }) }
         if topic.href != nil {
             Button(topic.topicLink != nil ? "前往連結的主題" : "開啟連結") {
                 state.openLink(of: topic.id)
