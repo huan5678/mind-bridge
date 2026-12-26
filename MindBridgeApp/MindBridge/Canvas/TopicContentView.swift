@@ -110,8 +110,8 @@ struct TopicContentView: View {
         switch topic.image?.align {
         case "left": HStack(spacing: 8 * scale) { picture; texts }
         case "right": HStack(spacing: 8 * scale) { texts; picture }
-        case "bottom": VStack(spacing: 6 * scale) { texts; picture }
-        default: VStack(spacing: 6 * scale) { picture; texts }
+        case "bottom": VStack(alignment: textSide, spacing: 6 * scale) { texts; picture }
+        default: VStack(alignment: textSide, spacing: 6 * scale) { picture; texts }
         }
     }
 
@@ -126,8 +126,12 @@ struct TopicContentView: View {
         return parts.dropFirst().reduce(parts[0], +)
     }
 
+    private var textSide: HorizontalAlignment {
+        style.alignment == "left" ? .leading : style.alignment == "right" ? .trailing : .center
+    }
+
     private var texts: some View {
-        VStack(alignment: style.alignment == "left" ? .leading : style.alignment == "right" ? .trailing : .center,
+        VStack(alignment: textSide,
                spacing: CoreTextMeasurer.spacing * scale) {
             HStack(spacing: 5 * scale) {
                 ForEach(CoreTextMeasurer.visibleMarkers(topic), id: \.markerId) { marker in

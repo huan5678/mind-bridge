@@ -239,7 +239,7 @@ struct MapLines: View {
         if style.isHandDrawn {
             path = path.handDrawn(seed: boundary.id.stableSeed, amplitude: 1.5 * scale)
         }
-        context.fill(path, with: .color((Color(hex: style.fill) ?? tint).opacity(0.12)))
+        if !style.isUnfilled { context.fill(path, with: .color((Color(hex: style.fill) ?? tint).opacity(0.12))) }
         context.stroke(path, with: .color(tint), style: stroke(style.width, style.pattern))
         if selected == .boundary(ownerId: frame.ownerId, id: frame.boundaryId) {
             context.stroke(Path(area.insetBy(dx: -4, dy: -4)), with: .color(.accentColor),

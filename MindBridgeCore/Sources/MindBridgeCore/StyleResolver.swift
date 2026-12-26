@@ -179,7 +179,10 @@ public enum TopicShape: String, CaseIterable, Sendable {
         case .leftArrow, .rightArrow: return (height * 0.55, 3)
         case .cloud: return (width * 0.14 + 8, height * 0.3 + 6)
         case .bookmark: return (height * 0.25, 0)
-        case .star: return (width * 0.6 + 8, height * 0.9 + 8)
+        case .star:
+            // A regular one, as Xmind draws it.
+            let side = max(width * 2.1, height * 3.4)
+            return ((side - width) / 2, (side * 0.951 - height) / 2)
         case .heart: return (width * 0.35 + 6, height * 0.6 + 8)
         case .stack: return (2, 4)
         default: return (0, 0)
@@ -206,8 +209,34 @@ public struct SheetStyles: Equatable, Sendable {
     static let defaultPalette = ["#4F7DF3", "#F0953F", "#55B467", "#A664D8",
                                  "#E2607F", "#2FA7A0", "#6366D9", "#A98467"]
 
+    /// What Xmind takes where a theme has nothing to say.
+    private static let fallback: [String: [String: String]] = {
+        let elbow = LineStyle.Shape.roundedElbow.lineClass, box = TopicShape.roundedRect.shapeClass
+        func look(_ fill: String, _ text: String, size: Int, weight: Int, shape: String = box, line: String = elbow) -> [String: String] {
+            ["svg:fill": fill, "fo:color": text, "fo:font-size": "\(size)pt", "fo:font-weight": "\(weight)",
+             "shape-class": shape, "line-class": line, "line-width": "2pt"]
+        }
+        let mark = look("#00897B", "#FFFFFF", size: 14, weight: 400)
+        return ["centralTopic": look("#3949AB", "#FFFFFF", size: 30, weight: 800, line: LineStyle.Shape.curve.lineClass)
+                    .merging(["line-color": "#141414"]) { $1 },
+                "mainTopic": look("#EEEEEE", "#333333", size: 18, weight: 500),
+                "subTopic": look("none", "#0A0E16", size: 14, weight: 400, shape: TopicShape.underline.shapeClass),
+                "floatingTopic": mark.merging(["fo:font-weight": "500"]) { $1 }, "summaryTopic": mark, "calloutTopic": mark]
+    }()
+
+    /// Lines a theme leaves out go on as they came, borders are like the
+    /// topic's line, and with a colour theme colours follow it.
+    private static func absent(_ key: String, _ topicClass: String, hasColorTheme: Bool) -> JSONValue? {
+        if key.hasPrefix("border-line-") || key.hasPrefix("line-") && key != "line-class" && topicClass != "centralTopic" {
+            return .string("inherited")
+        }
+        if hasColorTheme, key == "svg:fill" || key == "fo:color" { return nil }
+        return fallback[topicClass]?[key].map(JSONValue.string)
+    }
+
     public init(sheet: Sheet) {
         let theme = sheet.theme?.objectValue ?? [:]
+        let hasColorTheme = theme["colorThemeId"]?.stringValue != nil
         func properties(_ topicClass: String) -> [String: JSONValue] {
             theme[topicClass]?["properties"]?.objectValue ?? [:]
         }
@@ -241,6 +270,7 @@ public struct SheetStyles: Equatable, Sendable {
                 let optsOut = classes.contains { $0["global_" + key] != nil }
                 return own[key] ?? (optsOut ? nil : global[key])
                     ?? classes.lazy.compactMap { $0[key] }.first
+                    ?? (hasTheme ? Self.absent(key, topicClass, hasColorTheme: hasColorTheme) : nil)
             }
             /// "inherited" (from the line this topic hangs on) is no value.
             func value(_ key: String) -> JSONValue? {
@@ -343,14 +373,13 @@ public struct SheetStyles: Equatable, Sendable {
             let isUnfilledBox = style.fill == nil && !style.shape.isOpen
             let inheritsWidth = raw("border-line-width")?.stringValue == "inherited"
             style.borderWidth = Self.number(value("border-line-width"))
-                ?? (inheritsWidth ? style.line.width : hasTheme ? (fillIsNone || topicClass == "centralTopic" ? 2 : 0)
-                             : isUnfilledBox ? 1.2 : style.shape.isOpen ? 2 : 0)
+                ?? (inheritsWidth ? style.line.width : isUnfilledBox ? 1.2 : style.shape.isOpen ? 2 : 0)
             let borderPattern = value("border-line-pattern")?.stringValue
             if style.shape == .none || borderPattern == "none" { style.borderWidth = 0 }
             style.borderPattern = borderPattern.map(LineStyle.Pattern.init(xmind:)) ?? style.line.pattern
             style.isHandDrawn = borderPattern?.hasPrefix("handdrawn") ?? style.line.isHandDrawn
             style.borderColor = Self.color(value("border-line-color"))
-                ?? Self.color(value("line-color")) ?? style.branchColor
+                ?? Self.color(value("line-color")) ?? style.line.color ?? style.branchColor
             if takesBranchColor, own["border-line-color"] == nil { style.borderColor = style.branchColor }
 
             return style
@@ -551,6 +580,8 @@ extension Topic {
 public struct MarkStyle: Equatable, Sendable {
     public var color: String?
     public var fill: String?
+    /// Told not to have one, rather than to do as its line.
+    public var isUnfilled: Bool
     public var textColor: String?
     public var fontSize: Double?
     public var textTransform: String?
@@ -580,6 +611,7 @@ public struct MarkStyle: Equatable, Sendable {
         }
         self.color = color(linePrefix + "line-color")
         fill = color("svg:fill")
+        isUnfilled = fill == nil && text("svg:fill") != nil || text("fill-pattern") == "none"
         textColor = color("fo:color")
         fontSize = SheetStyles.number(text("fo:font-size").map(JSONValue.string))
         textTransform = text("fo:text-transform")

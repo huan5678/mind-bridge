@@ -74,12 +74,33 @@ final class XmindFilesTests: XCTestCase {
         }
     }
 
+    /// Older files and styles of one's own say little; Xmind has its own
+    /// idea of the rest (seen with its built-in "M05" and "O03").
+    func testThemesThatLeaveThingsOut() {
+        func part(_ properties: [String: String]) -> JSONValue { .object(["properties": .object(properties.mapValues(JSONValue.string))]) }
+        let sheet = Sheet(id: "s", title: "S", rootTopic: Topic(id: "r", title: "R", children: [
+            Topic(id: "a", title: "A", children: [Topic(id: "b", title: "B")])]), theme: .object([
+                "map": part(["multi-line-colors": "#FD6D5A #FEB40B"]),
+                "centralTopic": part(["svg:fill": "#FFFFFF", "line-width": "3pt"]),
+                "mainTopic": part(["svg:fill": "#FFFFFF"]), "boundary": part(["svg:fill": "none"])]))
+        let styles = SheetStyles(sheet: sheet)
+        XCTAssertEqual(styles["r"].line.shape, .curve)
+        XCTAssertEqual(styles["a"].borderWidth, 3, "as wide as its line, which is as wide as its parent's")
+        XCTAssertEqual(styles["a"].borderColor, "#FD6D5A")
+        XCTAssertEqual(styles["a"].line.shape, .roundedElbow)
+        XCTAssertEqual(styles["a"].textColor, "#333333")
+        XCTAssertEqual(styles["b"].shape, .underline)
+        XCTAssertNil(styles["b"].fill)
+        XCTAssertEqual(styles["b"].borderWidth, 3)
+        XCTAssertTrue(sheet.style(of: Boundary(id: "x", range: "(0,0)")).isUnfilled)
+    }
+
     /// The rules the templates showed, for a machine without Xmind.
     func testSheetOverThemeAndImportantTopics() throws {
         let content = """
         [{"id":"s","class":"sheet","title":"S",
           "style":{"id":"x","properties":{"svg:fill":"#FFFFFFFF","multi-line-colors":"#112233 #FFC947"}},
-          "theme":{"map":{"properties":{"svg:fill":"#000000","multi-line-colors":"none"}},
+          "theme":{"colorThemeId":"t","map":{"properties":{"svg:fill":"#000000","multi-line-colors":"none"}},
             "centralTopic":{"properties":{"svg:fill":"#0B5D99","fill-pattern":"none","line-color":"#0B5D99"}},
             "mainTopic":{"properties":{"svg:fill":"inherited","fill-pattern":"solid","border-line-width":"0pt"}},
             "subTopic":{"properties":{"svg:fill":"inherited","fill-pattern":"solid"}},

@@ -1380,7 +1380,17 @@ public struct LayoutEngine: Sendable {
         }
     }
 
+    /// Where both sides are closest in height; like Xmind, though, the
+    /// first two stay together unless they are large.
     private func balancedSplit(_ heights: [Double], borders: [Int]) -> Int {
+        let isSmall = { (height: Double) in height < 180 * (log(Double(heights.count)) + 1) }
+        if heights.count >= 2, isSmall(heights[0]), isSmall(heights[1]), borders.contains(2) {
+            return max(2, closestSplit(heights, borders: borders))
+        }
+        return closestSplit(heights, borders: borders)
+    }
+
+    private func closestSplit(_ heights: [Double], borders: [Int]) -> Int {
         let total = heights.reduce(0, +)
         var best = (difference: Double.infinity, split: heights.count)
         var first = 0.0
