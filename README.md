@@ -4,7 +4,7 @@ Mac 心智圖桌面應用，復刻 XMind 核心體驗，支援讀寫 `.xmind` �
 
 ## 結構
 
-- `MindBridgeCore/` — SwiftPM 核心：資料模型、新舊版 `.xmind` Parser/Writer、9 種結構 Layout、匯出/匯入、主題、篩選、搜尋、編輯操作
+- `MindBridgeCore/` — SwiftPM 核心：資料模型、新舊版 `.xmind` Parser/Writer、9 種結構 Layout、匯出/匯入、主題、篩選、搜尋、搬移與方向鍵導覽
 - `MindBridgeApp/` — macOS SwiftUI App（XcodeGen 專案）
 - `PLAN.md` — 專案計畫
 - `FEATURE-COMPARISON.md` — 與 XMind 的功能比對
@@ -25,12 +25,12 @@ cd MindBridgeCore
 swift test
 ```
 
+新增或刪除 app 的原始碼檔案後要重跑 `xcodegen generate`。
+
 ## 目前狀態
 
-- 核心 49 個測試通過（Linux Swift 6.0.3 驗證）
-- App 層待 Mac 上首次編譯驗證
-- 甘特檢視、AI、Pitch、協作留下一期
+畫布、大綱、甘特圖三種檢視；九種結構與方向變體；配色與風格；關聯線、外框、概要、標註；標籤、標記、貼圖、圖片、附件；任務；簡報、專注、腦力激盪；裝置端 AI；13 種匯出、7 種匯入格式。
 
-## 功能
+和 XMind 的逐項比對與已知缺口見 `FEATURE-COMPARISON.md`。
 
-畫布編輯（浮動工具膠囊、右側檢視器、底部 Sheet 列、小地圖）、9 種結構（心智圖/邏輯圖/括弧圖/組織圖/樹狀圖/時間軸/魚骨圖/樹格圖/矩陣圖，可混用）、關聯線/外框/概要/自由主題/主題連結/標籤篩選、整圖配色主題、搜尋、大綱模式、任務欄位、匯出 PNG/PDF/Markdown/OPML/SVG/.xmind、匯入 Markdown/OPML、快速輸入、快捷鍵一覽。
+尚未處理的上架事項：bundle id 是暫定值、沒有 App Sandbox 與 entitlements。
