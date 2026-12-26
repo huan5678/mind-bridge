@@ -4,7 +4,12 @@ Mac 心智圖桌面應用（SwiftUI + AppKit）。
 
 ## 下載
 
-到 [Releases](https://github.com/huan5678/mind-bridge/releases/latest) 下載壓縮檔，解壓縮後把 `MindBridge.app` 拖進「應用程式」。需要 macOS 14 以上，支援 Apple 晶片與 Intel。
+到 [Releases](https://github.com/huan5678/mind-bridge/releases/latest) 下載對應的 DMG，打開後把 MindBridge 拖進「應用程式」。需要 macOS 14 以上。
+
+- Apple 晶片（M 系列）：檔名結尾為 `AppleSilicon-arm64.dmg`
+- Intel：檔名結尾為 `Intel-x86_64.dmg`
+
+不確定是哪一種，可看左上角蘋果選單的「關於這台 Mac」。
 
 ## 結構
 
